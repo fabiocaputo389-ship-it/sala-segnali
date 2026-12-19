@@ -1,0 +1,9 @@
+{
+  "name": "sala-segnali-bingx",
+  "version": "1.0.0",
+  "description": "Sala segnali multi-mercato con esecuzione automatica su BingX Futures",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "express": "^4.19.2" }
+}
