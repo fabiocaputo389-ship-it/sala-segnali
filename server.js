@@ -1,13 +1,14 @@
 'use strict';
 /**
- * SALA SEGNALI BINGX — server
- * Scanner multi-mercato (crypto, azioni, materie prime, forex, indici) + esecuzione automatica su BingX Futures.
+ * SALA SEGNALI BINGX + PUMP.FUN — server
+ * Scanner multi-mercato + esecuzione reale su BingX Futures + trading CA reale su pump.fun/Solana.
  * Node >= 18 (usa fetch nativo).
  */
 const express = require('express');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { PumpFunService } = require('./services/pumpfun');
 
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = path.join(__dirname, 'data');
@@ -23,19 +24,19 @@ if (!APP_PASSWORD) {
 
 // ───────────────────────── Config ─────────────────────────
 const DEFAULT_CFG = {
-  mode: 'demo',            // 'demo' (VST, soldi virtuali) | 'live'
+  mode: 'demo',
   autoTrade: false,
   scanIntervalSec: 60,
-  categories: ['crypto'],  // crypto | azioni | materie prime | forex | indici
+  categories: ['crypto'],
   universeSize: 40,
-  minQuoteVolume: 2000000, // USDT 24h
+  minQuoteVolume: 2000000,
   timeframe: '15m',
   htf: '1h',
   minScore: 75,
   allowLong: true,
   allowShort: true,
-  riskPct: 1,              // % equity rischiata per trade
-  maxMarginPct: 25,        // % equity massima di margine per trade
+  riskPct: 1,
+  maxMarginPct: 25,
   maxPositions: 3,
   leverage: 5,
   marginType: 'ISOLATED',
@@ -78,13 +79,14 @@ const CFG_SCHEMA = {
 };
 function clamp(x, a, b) { if (!isFinite(x)) return a; return Math.min(b, Math.max(a, x)); }
 
-// ───────────────────────── Log ─────────────────────────
+// ───────────────────────── Log & Services ─────────────────────────
 const LOG = [];
 function log(lvl, msg) {
   LOG.unshift({ t: Date.now(), lvl, msg: String(msg) });
   if (LOG.length > 400) LOG.length = 400;
   console.log(`[${new Date().toISOString()}] ${lvl.toUpperCase()} ${msg}`);
 }
+const pump = new PumpFunService({ log });
 
 // ───────────────────────── BingX client ─────────────────────────
 const HOSTS = { live: 'https://open-api.bingx.com', demo: 'https://open-api-vst.bingx.com' };
@@ -204,7 +206,7 @@ function adx(h, l, c, p = 14) {
 function analyze(k, kh) {
   if (!k || k.length < 120) return null;
   const c = k.map(x => x.close), h = k.map(x => x.high), l = k.map(x => x.low), v = k.map(x => x.volume);
-  const n = c.length, i = n - 2; // ultima candela chiusa
+  const n = c.length, i = n - 2;
   const e20 = ema(c, 20), e50 = ema(c, 50), e200 = ema(c, 200);
   const r = rsi(c), a = atr(h, l, c), ad = adx(h, l, c);
   const m12 = ema(c, 12), m26 = ema(c, 26);
@@ -242,8 +244,9 @@ function analyze(k, kh) {
   };
 }
 
-// ───────────────────────── Scanner ─────────────────────────
+// ───────────────────────── Scanner + Lock ─────────────────────────
 const scanState = { results: [], lastScan: 0, scanning: false, durationMs: 0, scanned: 0, errors: 0, history: [] };
+let tradeLock = false;
 async function pool(items, n, fn) {
   let idx = 0;
   const workers = Array.from({ length: Math.min(n, items.length) }, async () => {
@@ -344,6 +347,10 @@ async function getOpenOrders() {
     qty: +o.origQty, price: +o.price, stop: +o.stopPrice, status: o.status, time: +o.time
   }));
 }
+async function getIncome(limit = 50) {
+  const d = await bx('GET', '/openApi/swap/v2/user/income', { limit }, true);
+  return Array.isArray(d) ? d : (d?.income || []);
+}
 const dayStart = { date: '', equity: 0 };
 let paused = '';
 function trackDay(equity) {
@@ -364,58 +371,62 @@ const floorQty = (q, p) => { const f = Math.pow(10, p); return Math.floor(q * f 
 const px = (v, p) => (+v).toFixed(p);
 const oid = r => String((r && (r.order && r.order.orderId)) || (r && r.orderId) || '');
 
-/** plan: {symbol, direction, qty, leverage, sl, tps:[{price,pct}], entryRef, score, source} */
 async function executePlan(plan) {
-  const ct = (await getContracts())[plan.symbol];
-  if (!ct) throw new Error('Contratto non trovato: ' + plan.symbol);
-  const hedge = await isHedge();
-  const long = plan.direction === 'LONG';
-  const posSide = hedge ? (long ? 'LONG' : 'SHORT') : 'BOTH';
-  const entrySide = long ? 'BUY' : 'SELL', exitSide = long ? 'SELL' : 'BUY';
-  const qty = floorQty(plan.qty, ct.qtyPrecision);
-  if (qty <= 0 || qty < ct.minQty) throw new Error(`Quantità ${qty} sotto il minimo (${ct.minQty})`);
-
-  await bx('POST', '/openApi/swap/v2/trade/marginType', { symbol: plan.symbol, marginType: cfg.marginType }, true).catch(() => { });
-  if (hedge) await bx('POST', '/openApi/swap/v2/trade/leverage', { symbol: plan.symbol, side: posSide, leverage: plan.leverage }, true).catch(e => log('warn', `Leva ${plan.symbol}: ${e.message}`));
-  else {
-    await bx('POST', '/openApi/swap/v2/trade/leverage', { symbol: plan.symbol, side: 'LONG', leverage: plan.leverage }, true).catch(() => { });
-    await bx('POST', '/openApi/swap/v2/trade/leverage', { symbol: plan.symbol, side: 'SHORT', leverage: plan.leverage }, true).catch(() => { });
-  }
-
-  const entry = await bx('POST', '/openApi/swap/v2/trade/order', { symbol: plan.symbol, side: entrySide, positionSide: posSide, type: 'MARKET', quantity: qty }, true);
-  log('ok', `ENTRATA ${plan.direction} ${plan.symbol} qty ${qty} lev ${plan.leverage}x (${plan.source})`);
-
-  const t = { symbol: plan.symbol, direction: plan.direction, qty, entry: plan.entryRef, sl: plan.sl, tps: plan.tps, slOrderId: '', tpOrderIds: [], be: false, ts: Date.now(), score: plan.score || 0, source: plan.source };
-  const key = plan.symbol + ':' + plan.direction;
+  if (tradeLock) throw new Error('Esecuzione BingX già in corso');
+  tradeLock = true;
   try {
-    const sl = await bx('POST', '/openApi/swap/v2/trade/order', {
-      symbol: plan.symbol, side: exitSide, positionSide: posSide, type: 'STOP_MARKET',
-      stopPrice: px(plan.sl, ct.pricePrecision), closePosition: 'true', workingType: 'MARK_PRICE'
-    }, true);
-    t.slOrderId = oid(sl);
-  } catch (e) {
-    log('err', `STOP LOSS fallito su ${plan.symbol}: ${e.message} — chiudo la posizione per sicurezza`);
-    await bx('POST', '/openApi/swap/v2/trade/order', { symbol: plan.symbol, side: exitSide, positionSide: posSide, type: 'MARKET', quantity: qty }, true).catch(x => log('err', 'Chiusura emergenza fallita: ' + x.message));
-    throw new Error('Stop loss non piazzabile, posizione chiusa');
-  }
-  // Take profit multipli
-  let remaining = qty; const tps = plan.tps.filter(x => x.pct > 0);
-  const totalPct = tps.reduce((s, x) => s + x.pct, 0) || 1;
-  for (let i = 0; i < tps.length; i++) {
-    let q = i === tps.length - 1 ? remaining : floorQty(qty * tps[i].pct / totalPct, ct.qtyPrecision);
-    if (q < ct.minQty || q <= 0) continue;
-    if (q > remaining) q = remaining;
+    const ct = (await getContracts())[plan.symbol];
+    if (!ct) throw new Error('Contratto non trovato: ' + plan.symbol);
+    const hedge = await isHedge();
+    const long = plan.direction === 'LONG';
+    const posSide = hedge ? (long ? 'LONG' : 'SHORT') : 'BOTH';
+    const entrySide = long ? 'BUY' : 'SELL', exitSide = long ? 'SELL' : 'BUY';
+    const qty = floorQty(plan.qty, ct.qtyPrecision);
+    if (qty <= 0 || qty < ct.minQty) throw new Error(`Quantità ${qty} sotto il minimo (${ct.minQty})`);
+
+    await bx('POST', '/openApi/swap/v2/trade/marginType', { symbol: plan.symbol, marginType: cfg.marginType }, true).catch(() => { });
+    if (hedge) await bx('POST', '/openApi/swap/v2/trade/leverage', { symbol: plan.symbol, side: posSide, leverage: plan.leverage }, true).catch(e => log('warn', `Leva ${plan.symbol}: ${e.message}`));
+    else {
+      await bx('POST', '/openApi/swap/v2/trade/leverage', { symbol: plan.symbol, side: 'LONG', leverage: plan.leverage }, true).catch(() => { });
+      await bx('POST', '/openApi/swap/v2/trade/leverage', { symbol: plan.symbol, side: 'SHORT', leverage: plan.leverage }, true).catch(() => { });
+    }
+
+    const entry = await bx('POST', '/openApi/swap/v2/trade/order', { symbol: plan.symbol, side: entrySide, positionSide: posSide, type: 'MARKET', quantity: qty }, true);
+    log('ok', `ENTRATA ${plan.direction} ${plan.symbol} qty ${qty} lev ${plan.leverage}x (${plan.source})`);
+
+    const t = { symbol: plan.symbol, direction: plan.direction, qty, entry: plan.entryRef, sl: plan.sl, tps: plan.tps, slOrderId: '', tpOrderIds: [], be: false, ts: Date.now(), score: plan.score || 0, source: plan.source };
+    const key = plan.symbol + ':' + plan.direction;
     try {
-      const tp = await bx('POST', '/openApi/swap/v2/trade/order', {
-        symbol: plan.symbol, side: exitSide, positionSide: posSide, type: 'TAKE_PROFIT_MARKET',
-        stopPrice: px(tps[i].price, ct.pricePrecision), quantity: q, workingType: 'MARK_PRICE'
+      const sl = await bx('POST', '/openApi/swap/v2/trade/order', {
+        symbol: plan.symbol, side: exitSide, positionSide: posSide, type: 'STOP_MARKET',
+        stopPrice: px(plan.sl, ct.pricePrecision), closePosition: 'true', workingType: 'MARK_PRICE'
       }, true);
-      t.tpOrderIds.push(oid(tp)); remaining = floorQty(remaining - q, ct.qtyPrecision);
-    } catch (e) { log('warn', `TP${i + 1} ${plan.symbol}: ${e.message}`); }
+      t.slOrderId = oid(sl);
+    } catch (e) {
+      log('err', `STOP LOSS fallito su ${plan.symbol}: ${e.message} — chiudo la posizione per sicurezza`);
+      await bx('POST', '/openApi/swap/v2/trade/order', { symbol: plan.symbol, side: exitSide, positionSide: posSide, type: 'MARKET', quantity: qty }, true).catch(x => log('err', 'Chiusura emergenza fallita: ' + x.message));
+      throw new Error('Stop loss non piazzabile, posizione chiusa');
+    }
+    let remaining = qty; const tps = plan.tps.filter(x => x.pct > 0);
+    const totalPct = tps.reduce((s, x) => s + x.pct, 0) || 1;
+    for (let i = 0; i < tps.length; i++) {
+      let q = i === tps.length - 1 ? remaining : floorQty(qty * tps[i].pct / totalPct, ct.qtyPrecision);
+      if (q < ct.minQty || q <= 0) continue;
+      if (q > remaining) q = remaining;
+      try {
+        const tp = await bx('POST', '/openApi/swap/v2/trade/order', {
+          symbol: plan.symbol, side: exitSide, positionSide: posSide, type: 'TAKE_PROFIT_MARKET',
+          stopPrice: px(tps[i].price, ct.pricePrecision), quantity: q, workingType: 'MARK_PRICE'
+        }, true);
+        t.tpOrderIds.push(oid(tp)); remaining = floorQty(remaining - q, ct.qtyPrecision);
+      } catch (e) { log('warn', `TP${i + 1} ${plan.symbol}: ${e.message}`); }
+    }
+    trades[key] = t; saveTrades();
+    cooldowns[plan.symbol] = Date.now();
+    return t;
+  } finally {
+    tradeLock = false;
   }
-  trades[key] = t; saveTrades();
-  cooldowns[plan.symbol] = Date.now();
-  return t;
 }
 
 function sizePlan(symbol, direction, price, slDist, equity, ct) {
@@ -427,8 +438,7 @@ function sizePlan(symbol, direction, price, slDist, equity, ct) {
 }
 
 async function autoTradeRound() {
-  if (!hasKeys()) return;
-  if (paused) return;
+  if (!hasKeys() || paused || tradeLock) return;
   const [bal, pos, ctr] = await Promise.all([getBalance(), getPositions(), getContracts()]);
   trackDay(bal.equity);
   if (paused) return;
@@ -458,32 +468,37 @@ async function autoTradeRound() {
   }
 }
 
-// Gestione trade aperti: breakeven + pulizia ordini orfani
+let manageBusy = false;
 async function manageTrades() {
-  if (!hasKeys() || !Object.keys(trades).length) return;
-  const pos = await getPositions();
-  for (const [key, t] of Object.entries(trades)) {
-    const p = pos.find(x => x.symbol === t.symbol && x.side === t.direction);
-    if (!p) {
-      await bx('DELETE', '/openApi/swap/v2/trade/allOpenOrders', { symbol: t.symbol }, true).catch(() => { });
-      log('info', `Posizione chiusa: ${t.symbol} ${t.direction} — ordini residui cancellati`);
-      delete trades[key]; saveTrades(); continue;
+  if (manageBusy || !hasKeys() || !Object.keys(trades).length) return;
+  manageBusy = true;
+  try {
+    const pos = await getPositions();
+    for (const [key, t] of Object.entries(trades)) {
+      const p = pos.find(x => x.symbol === t.symbol && x.side === t.direction);
+      if (!p) {
+        await bx('DELETE', '/openApi/swap/v2/trade/allOpenOrders', { symbol: t.symbol }, true).catch(() => { });
+        log('info', `Posizione chiusa: ${t.symbol} ${t.direction} — ordini residui cancellati`);
+        delete trades[key]; saveTrades(); continue;
+      }
+      if (cfg.breakeven && !t.be && t.tpOrderIds.length > 1 && p.qty <= t.qty * 0.9) {
+        try {
+          const ct = (await getContracts())[t.symbol];
+          const hedge = await isHedge(), long = t.direction === 'LONG';
+          const posSide = hedge ? t.direction : 'BOTH';
+          if (t.slOrderId) await bx('DELETE', '/openApi/swap/v2/trade/order', { symbol: t.symbol, orderId: t.slOrderId }, true).catch(() => { });
+          const off = t.entry * 0.0006 * (long ? 1 : -1);
+          const sl = await bx('POST', '/openApi/swap/v2/trade/order', {
+            symbol: t.symbol, side: long ? 'SELL' : 'BUY', positionSide: posSide, type: 'STOP_MARKET',
+            stopPrice: px(t.entry + off, ct.pricePrecision), closePosition: 'true', workingType: 'MARK_PRICE'
+          }, true);
+          t.slOrderId = oid(sl); t.be = true; saveTrades();
+          log('ok', `Break-even attivato su ${t.symbol} (stop spostato a entrata)`);
+        } catch (e) { log('err', `Break-even ${t.symbol}: ${e.message}`); }
+      }
     }
-    if (cfg.breakeven && !t.be && t.tpOrderIds.length > 1 && p.qty <= t.qty * 0.9) {
-      try {
-        const ct = (await getContracts())[t.symbol];
-        const hedge = await isHedge(), long = t.direction === 'LONG';
-        const posSide = hedge ? t.direction : 'BOTH';
-        if (t.slOrderId) await bx('DELETE', '/openApi/swap/v2/trade/order', { symbol: t.symbol, orderId: t.slOrderId }, true).catch(() => { });
-        const off = t.entry * 0.0006 * (long ? 1 : -1);
-        const sl = await bx('POST', '/openApi/swap/v2/trade/order', {
-          symbol: t.symbol, side: long ? 'SELL' : 'BUY', positionSide: posSide, type: 'STOP_MARKET',
-          stopPrice: px(t.entry + off, ct.pricePrecision), closePosition: 'true', workingType: 'MARK_PRICE'
-        }, true);
-        t.slOrderId = oid(sl); t.be = true; saveTrades();
-        log('ok', `Break-even attivato su ${t.symbol} (stop spostato a entrata)`);
-      } catch (e) { log('err', `Break-even ${t.symbol}: ${e.message}`); }
-    }
+  } finally {
+    manageBusy = false;
   }
 }
 
@@ -511,7 +526,7 @@ const wrap = fn => (req, res) => fn(req, res).catch(e => { log('err', `${req.met
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 
-let acctCache = { t: 0, v: null };
+let acctCache = { t: 0, v: null, err: '' };
 app.get('/api/state', wrap(async (req, res) => {
   let account = null, positions = [], orders = [], accountError = '';
   if (hasKeys()) {
@@ -528,6 +543,7 @@ app.get('/api/state', wrap(async (req, res) => {
   res.json({
     now: Date.now(), cfg, keysSet: hasKeys(), keyHint: keys.apiKey ? keys.apiKey.slice(0, 4) + '…' + keys.apiKey.slice(-4) : '',
     account, accountError, positions, orders, paused,
+    pumpConfigured: pump.isConfigured(), pumpWallet: pump.getWalletAddress(),
     scan: { last: scanState.lastScan, scanning: scanState.scanning, ms: scanState.durationMs, n: scanState.scanned, errors: scanState.errors },
     signals: scanState.results, history: scanState.history.slice(0, 60), trades, log: LOG.slice(0, 150)
   });
@@ -536,7 +552,7 @@ app.get('/api/state', wrap(async (req, res) => {
 app.post('/api/config', wrap(async (req, res) => {
   const prev = { mode: cfg.mode, auto: cfg.autoTrade };
   for (const [k, fn] of Object.entries(CFG_SCHEMA)) if (k in req.body) cfg[k] = fn(req.body[k]);
-  if (cfg.mode !== prev.mode) { dual = null; acctCache = { t: 0, v: null }; log('warn', `Modalità cambiata: ${cfg.mode.toUpperCase()}`); }
+  if (cfg.mode !== prev.mode) { dual = null; acctCache = { t: 0, v: null, err: '' }; log('warn', `Modalità cambiata: ${cfg.mode.toUpperCase()}`); }
   if (cfg.autoTrade && !prev.auto) {
     if (!hasKeys()) { cfg.autoTrade = false; saveCfg(); throw new Error('Imposta prima le chiavi API'); }
     paused = ''; log('warn', `AUTO-TRADE ATTIVATO (${cfg.mode.toUpperCase()})`);
@@ -549,11 +565,11 @@ app.post('/api/keys', wrap(async (req, res) => {
   const apiKey = String(req.body.apiKey || '').trim(), secret = String(req.body.secret || '').trim();
   if (!apiKey || !secret) throw new Error('Inserisci API key e secret');
   const old = keys; keys = { apiKey, secret }; dual = null;
-  try { const b = await getBalance(); acctCache = { t: 0, v: null }; log('ok', `Chiavi API collegate (${cfg.mode.toUpperCase()}) — equity ${b.equity}`); res.json({ ok: true, balance: b }); }
+  try { const b = await getBalance(); acctCache = { t: 0, v: null, err: '' }; log('ok', `Chiavi API collegate (${cfg.mode.toUpperCase()}) — equity ${b.equity}`); res.json({ ok: true, balance: b }); }
   catch (e) { keys = old; throw new Error('Chiavi non valide o permessi/IP non corretti: ' + e.message); }
 }));
 app.delete('/api/keys', wrap(async (req, res) => {
-  keys = { apiKey: '', secret: '' }; cfg.autoTrade = false; saveCfg(); acctCache = { t: 0, v: null };
+  keys = { apiKey: '', secret: '' }; cfg.autoTrade = false; saveCfg(); acctCache = { t: 0, v: null, err: '' };
   log('warn', 'Chiavi API rimosse, auto-trade disattivato'); res.json({ ok: true });
 }));
 
@@ -567,6 +583,33 @@ app.get('/api/market', wrap(async (req, res) => {
 app.get('/api/klines', wrap(async (req, res) => {
   const interval = ['1m', '5m', '15m', '30m', '1h', '4h', '1d'].includes(req.query.interval) ? req.query.interval : '15m';
   res.json(await getKlines(String(req.query.symbol), interval, 300));
+}));
+app.get('/api/income', wrap(async (req, res) => {
+  res.json(await getIncome(clamp(Math.round(+req.query.limit || 50), 1, 200)));
+}));
+
+// ───────────────────────── Pump.fun / Solana API ─────────────────────────
+app.get('/api/pump/state', wrap(async (req, res) => {
+  const [solBalance, tokens] = await Promise.all([
+    pump.getSolBalance().catch(() => null),
+    pump.getWalletTokens().catch(() => [])
+  ]);
+  res.json({
+    configured: pump.isConfigured(),
+    wallet: pump.getWalletAddress(),
+    rpcUrl: pump.rpcUrl,
+    solBalance,
+    tokens
+  });
+}));
+app.get('/api/pump/inspect', wrap(async (req, res) => {
+  res.json(await pump.inspectMint(req.query.mint));
+}));
+app.post('/api/pump/buy', wrap(async (req, res) => {
+  res.json(await pump.buy(req.body || {}));
+}));
+app.post('/api/pump/sell', wrap(async (req, res) => {
+  res.json(await pump.sell(req.body || {}));
 }));
 
 app.post('/api/scan', wrap(async (req, res) => { scan(); res.json({ ok: true }); }));
@@ -611,10 +654,12 @@ app.post('/api/cancel', wrap(async (req, res) => {
   const { symbol, orderId } = req.body; await bx('DELETE', '/openApi/swap/v2/trade/order', { symbol, orderId }, true); acctCache.t = 0; res.json({ ok: true });
 }));
 app.post('/api/panic', wrap(async (req, res) => {
-  cfg.autoTrade = false; saveCfg(); log('err', 'PANIC: auto-trade OFF, chiusura di tutte le posizioni e ordini');
+  cfg.autoTrade = false; saveCfg(); log('err', 'PANIC: auto-trade OFF, chiusura BingX + sell-all Solana');
   const pos = await getPositions().catch(() => []);
   for (const p of pos) await closePos(p).catch(e => log('err', `Chiusura ${p.symbol}: ${e.message}`));
-  trades = {}; saveTrades(); acctCache.t = 0; res.json({ ok: true, closed: pos.length });
+  const pumpClosed = await pump.panicSellAll().catch(() => []);
+  trades = {}; saveTrades(); acctCache.t = 0;
+  res.json({ ok: true, closed: pos.length, pumpClosed });
 }));
 
 // ───────────────────────── Loop ─────────────────────────
