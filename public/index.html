@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sala Segnali BingX</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/lightweight-charts/4.1.3/lightweight-charts.standalone.production.min.js"></script>
+<style>
+:root{--bg:#070b12;--bg2:#0d1420;--card:#111a29;--card2:#16223a;--line:#1f2d47;--tx:#e6edf7;--mut:#7f8fab;--acc:#4f8cff;--acc2:#7c5cff;--up:#19d38a;--dn:#ff4d6a;--warn:#ffb020;--r:14px}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+body{background:radial-gradient(1200px 600px at 80% -10%,#16264a55,transparent),radial-gradient(900px 500px at -10% 10%,#2a1a5a40,transparent),var(--bg);min-height:100vh}
+button,input,select{font:inherit;color:inherit}
+.mono{font-variant-numeric:tabular-nums;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.up{color:var(--up)}.dn{color:var(--dn)}.mut{color:var(--mut)}
+header{position:sticky;top:0;z-index:20;display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:10px 18px;background:#0a101bd9;backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.logo{font-weight:800;letter-spacing:.3px;font-size:16px;display:flex;align-items:center;gap:8px}
+.logo i{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,var(--acc),var(--acc2));display:inline-block;box-shadow:0 0 18px #4f8cff66}
+.badge{padding:3px 9px;border-radius:99px;font-size:11px;font-weight:700;letter-spacing:.6px}
+.b-demo{background:#ffb02022;color:var(--warn);border:1px solid #ffb02055}.b-live{background:#ff4d6a22;color:var(--dn);border:1px solid #ff4d6a66}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--mut);display:inline-block;margin-right:6px}.dot.on{background:var(--up);box-shadow:0 0 10px var(--up)}
+.sp{flex:1}
+.hk{display:flex;flex-direction:column;line-height:1.15}.hk small{color:var(--mut);font-size:10.5px;text-transform:uppercase;letter-spacing:.7px}.hk b{font-size:15px}
+.btn{border:1px solid var(--line);background:var(--card2);padding:7px 13px;border-radius:10px;cursor:pointer;transition:.15s}
+.btn:hover{border-color:var(--acc);background:#1b2b4a}.btn.pri{background:linear-gradient(135deg,var(--acc),var(--acc2));border:0;font-weight:700}
+.btn.dng{background:#ff4d6a1f;border-color:#ff4d6a66;color:#ff8da0}.btn.dng:hover{background:#ff4d6a40}.btn.sm{padding:4px 9px;font-size:12px;border-radius:8px}
+.btn.ok{background:#19d38a1f;border-color:#19d38a66;color:var(--up)}
+.sw{position:relative;width:46px;height:25px;background:#26334f;border-radius:99px;cursor:pointer;transition:.2s;border:1px solid var(--line);flex:none}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:19px;height:19px;border-radius:50%;background:#9fb0cc;transition:.2s}
+.sw.on{background:#19d38a55;border-color:var(--up)}.sw.on::after{left:23px;background:var(--up)}
+nav{display:flex;gap:4px;padding:10px 18px 0;overflow-x:auto;scrollbar-width:none}
+nav button{background:none;border:0;border-bottom:2px solid transparent;color:var(--mut);padding:9px 14px;cursor:pointer;white-space:nowrap;font-weight:600}
+nav button.on{color:var(--tx);border-color:var(--acc)}nav button:hover{color:var(--tx)}
+main{padding:16px 18px 60px;max-width:1500px;margin:0 auto}
+.grid{display:grid;gap:14px}.g6{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}.g2{grid-template-columns:repeat(auto-fit,minmax(360px,1fr))}
+.card{background:linear-gradient(180deg,var(--card),#0f1726);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px}
+.card h3{margin:0 0 10px;font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:.8px;font-weight:700;display:flex;align-items:center;gap:8px}
+.kpi small{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.7px}.kpi b{display:block;font-size:24px;margin-top:3px}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--card)}
+table{width:100%;border-collapse:collapse;font-size:13px}th{position:sticky;top:0;background:#0e1626;color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.6px;text-align:right;padding:9px 10px;cursor:pointer;white-space:nowrap}
+td{padding:8px 10px;text-align:right;border-top:1px solid #172338;white-space:nowrap}th:first-child,td:first-child{text-align:left}tr:hover td{background:#16223a66}
+.tag{padding:2px 8px;border-radius:6px;font-size:11px;font-weight:700}.t-long{background:#19d38a22;color:var(--up)}.t-short{background:#ff4d6a22;color:var(--dn)}
+.cat{font-size:10.5px;color:var(--mut);border:1px solid var(--line);border-radius:6px;padding:1px 6px;text-transform:uppercase;letter-spacing:.5px}
+.bar{display:inline-block;width:70px;height:7px;background:#1b2740;border-radius:9px;overflow:hidden;vertical-align:middle;margin-right:7px}.bar i{display:block;height:100%;border-radius:9px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+.chip{padding:5px 12px;border-radius:99px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-size:12.5px;color:var(--mut)}.chip.on{background:#4f8cff26;border-color:var(--acc);color:var(--tx)}
+input[type=text],input[type=password],input[type=number],select{background:#0b1220;border:1px solid var(--line);border-radius:9px;padding:8px 10px;width:100%;outline:none}
+input:focus,select:focus{border-color:var(--acc)}
+label{display:block;font-size:12px;color:var(--mut);margin-bottom:4px}
+.fg{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}.fg>div.cb{display:flex;align-items:center;gap:10px;padding-top:18px}
+.sec{margin:18px 0 8px;font-size:12px;color:var(--acc);text-transform:uppercase;letter-spacing:1px;font-weight:800}
+.log{font:12px/1.6 ui-monospace,Menlo,monospace;max-height:520px;overflow:auto}.log div{padding:2px 0;border-bottom:1px solid #15203400}
+.l-ok{color:var(--up)}.l-err{color:var(--dn)}.l-warn{color:var(--warn)}.l-info{color:var(--mut)}
+.modal{position:fixed;inset:0;background:#000b;z-index:50;display:none;align-items:center;justify-content:center;padding:16px}.modal.on{display:flex}
+.mbox{background:var(--card);border:1px solid var(--line);border-radius:16px;width:min(1100px,100%);max-height:94vh;overflow:auto;padding:16px}
+#login{position:fixed;inset:0;background:var(--bg);z-index:100;display:flex;align-items:center;justify-content:center}
+#login .card{width:min(360px,92vw);text-align:center}
+.alert{padding:10px 14px;border-radius:10px;margin-bottom:12px;font-size:13px}.a-w{background:#ffb02018;border:1px solid #ffb02055;color:#ffcf70}.a-e{background:#ff4d6a18;border:1px solid #ff4d6a55;color:#ff9aab}.a-i{background:#4f8cff18;border:1px solid #4f8cff55;color:#9dc0ff}
+.hide{display:none!important}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.empty{padding:30px;text-align:center;color:var(--mut)}
+@media(max-width:700px){main{padding:12px 10px 60px}header{padding:8px 10px}.kpi b{font-size:19px}}
+</style>
+</head>
+<body>
+<div id="login"><div class="card"><div class="logo" style="justify-content:center;margin-bottom:14px"><i></i>Sala Segnali BingX</div>
+<input type="password" id="pw" placeholder="Password (APP_PASSWORD)" style="margin-bottom:10px"><button class="btn pri" style="width:100%" id="pwb">Entra</button><div id="pwe" class="dn" style="margin-top:10px;font-size:12px"></div></div></div>
+
+<header>
+  <div class="logo"><i></i>Sala Segnali</div><span id="hMode" class="badge b-demo">DEMO</span>
+  <span class="mut"><span class="dot" id="hDot"></span><span id="hStat">—</span></span><div class="sp"></div>
+  <div class="hk"><small>Equity</small><b id="hEq" class="mono">—</b></div>
+  <div class="hk"><small>PnL aperto</small><b id="hPnl" class="mono">—</b></div>
+  <div class="row"><span class="mut" style="font-size:12px">AUTO-TRADE</span><div class="sw" id="hAuto"></div></div>
+  <button class="btn dng" id="hPanic">⛔ PANIC</button>
+</header>
+<nav id="nav"></nav>
+<main>
+  <div id="alerts"></div>
+  <section id="v-dash"></section><section id="v-sig" class="hide"></section><section id="v-mkt" class="hide"></section>
+  <section id="v-pos" class="hide"></section><section id="v-ord" class="hide"></section><section id="v-trade" class="hide"></section>
+  <section id="v-set" class="hide"></section><section id="v-api" class="hide"></section><section id="v-log" class="hide"></section>
+</main>
+
+<div class="modal" id="chartM"><div class="mbox">
+  <div class="row" style="margin-bottom:10px"><b id="cTitle" style="font-size:17px"></b><div class="sp"></div>
+  <select id="cTf" style="width:90px"><option>5m</option><option selected>15m</option><option>1h</option><option>4h</option><option>1d</option></select>
+  <button class="btn" onclick="$('chartM').classList.remove('on')">Chiudi</button></div>
+  <div id="cBox" style="height:460px"></div><div id="cInfo" class="mut" style="margin-top:8px;font-size:12.5px"></div>
+</div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let PW=localStorage.getItem('ss_pw')||'', S=null, TAB='dash', MKT=[], mktSort={k:'qv',d:-1}, sigSort={k:'score',d:-1};
+let fCat='tutte',fDir='tutte',fMin=60,fQ='';
+const CATS=['crypto','azioni','materie prime','forex','indici'];
+
+async function api(p,o={}){
+  const r=await fetch('/api/'+p,{method:o.method||'GET',headers:{'content-type':'application/json','x-app-password':PW},body:o.body?JSON.stringify(o.body):undefined});
+  const j=await r.json().catch(()=>({error:'Risposta non valida'}));
+  if(r.status===401){logout(true);throw new Error(j.error)}
+  if(!r.ok)throw new Error(j.error||'Errore');return j;
+}
+function logout(show){localStorage.removeItem('ss_pw');PW='';$('login').classList.remove('hide');if(show)$('pwe').textContent='Password errata'}
+$('pwb').onclick=()=>{PW=$('pw').value;localStorage.setItem('ss_pw',PW);start()};$('pw').onkeydown=e=>{if(e.key==='Enter')$('pwb').click()};
+const f=(v,d=2)=>v==null||isNaN(v)?'—':(+v).toLocaleString('it-IT',{minimumFractionDigits:d,maximumFractionDigits:d});
+const fp=(v,pp)=>{v=+v;if(!isFinite(v))return'—';const d=pp!=null?pp:(v>=100?2:v>=1?4:v>=0.01?5:8);return v.toLocaleString('it-IT',{minimumFractionDigits:d,maximumFractionDigits:d})};
+const cl=v=>v>0?'up':v<0?'dn':'';const sgn=(v,d=2)=>(v>0?'+':'')+f(v,d);
+const fv=v=>v>=1e9?f(v/1e9,2)+'B':v>=1e6?f(v/1e6,2)+'M':v>=1e3?f(v/1e3,1)+'K':f(v,0);
+const tm=t=>new Date(t).toLocaleTimeString('it-IT');
+const scol=s=>s>=80?'var(--up)':s>=65?'var(--acc)':s>=50?'var(--warn)':'var(--mut)';
+const bar=s=>`<span class="bar"><i style="width:${s}%;background:${scol(s)}"></i></span><b style="color:${scol(s)}">${s}</b>`;
+const dtag=d=>`<span class="tag ${d==='LONG'?'t-long':'t-short'}">${d}</span>`;
+const toast=(m,e)=>{const d=document.createElement('div');d.className='alert '+(e?'a-e':'a-i');d.textContent=m;$('alerts').prepend(d);setTimeout(()=>d.remove(),6000)};
+async function act(fn,ok){try{const r=await fn();if(ok)toast(ok);refresh();return r}catch(e){toast(e.message,1)}}
+
+const TABS=[['dash','📊 Dashboard'],['sig','🎯 Segnali'],['mkt','🌐 Mercato BingX'],['pos','📈 Posizioni aperte'],['ord','🧾 Ordini'],['trade','⚡ Trade manuale'],['set','⚙️ Parametri'],['api','🔑 API BingX'],['log','📜 Log']];
+$('nav').innerHTML=TABS.map(([k,l])=>`<button data-k="${k}">${l}</button>`).join('');
+$('nav').onclick=e=>{const k=e.target.dataset.k;if(k)go(k)};
+function go(k){TAB=k;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.k===k));TABS.forEach(([t])=>$('v-'+t).classList.toggle('hide',t!==k));if(k==='mkt')loadMkt();render()}
+
+async function start(){
+  try{await refresh();$('login').classList.add('hide');go(TAB);setInterval(refresh,4000)}catch(e){$('pwe').textContent=e.message}
+}
+let busy=false;
+async function refresh(){if(busy)return;busy=true;try{S=await api('state');paint();render()}finally{busy=false}}
+
+function paint(){
+  const c=S.cfg,a=S.account;
+  $('hMode').textContent=c.mode.toUpperCase();$('hMode').className='badge '+(c.mode==='live'?'b-live':'b-demo');
+  $('hDot').className='dot '+(S.scan.last&&Date.now()-S.scan.last<c.scanIntervalSec*3000?'on':'');
+  $('hStat').textContent=S.scan.scanning?'scansione…':S.scan.last?`${S.scan.n} mercati · ${tm(S.scan.last)}`:'avvio…';
+  $('hEq').textContent=a?f(a.equity)+' $':'—';
+  const up=S.positions.reduce((s,p)=>s+p.pnl,0);$('hPnl').textContent=a?sgn(up)+' $':'—';$('hPnl').className='mono '+cl(up);
+  $('hAuto').classList.toggle('on',c.autoTrade);
+  let al='';
+  if(!S.keysSet)al+='<div class="alert a-w">Chiavi API non collegate: vai su <b>🔑 API BingX</b> per collegare il tuo conto. Lo scanner funziona comunque.</div>';
+  if(S.accountError)al+=`<div class="alert a-e">Errore conto BingX: ${esc(S.accountError)}</div>`;
+  if(S.paused)al+=`<div class="alert a-e">Auto-trade in pausa: ${esc(S.paused)}</div>`;
+  if(c.autoTrade&&c.mode==='live')al+='<div class="alert a-w">⚠ AUTO-TRADE LIVE attivo: stai operando con soldi veri.</div>';
+  $('alerts').querySelectorAll('.alert.perm').forEach(x=>x.remove());
+  const t=document.createElement('div');t.className='perm';t.innerHTML=al;$('alerts').querySelectorAll('.perm').forEach(x=>x.remove());$('alerts').appendChild(t);
+}
+$('hAuto').onclick=()=>{
+  const on=!S.cfg.autoTrade;
+  if(on&&!confirm(`Attivare l'auto-trade in modalità ${S.cfg.mode.toUpperCase()}?\nIl bot aprirà posizioni da solo con i parametri impostati.`))return;
+  act(()=>api('config',{method:'POST',body:{autoTrade:on}}));
+};
+$('hPanic').onclick=()=>{if(confirm('PANIC: disattiva auto-trade, chiude TUTTE le posizioni e cancella gli ordini. Confermi?'))act(()=>api('panic',{method:'POST'}),'Panic eseguito')};
+
+function render(){if(!S)return;({dash:rDash,sig:rSig,mkt:rMkt,pos:rPos,ord:rOrd,trade:rTrade,set:rSet,api:rApi,log:rLog})[TAB]()}
+
+// ─── Dashboard
+function rDash(){
+  const a=S.account,p=S.positions,up=p.reduce((s,x)=>s+x.pnl,0),top=S.signals.filter(s=>s.score>=S.cfg.minScore).slice(0,8);
+  const k=(l,v,c='')=>`<div class="card kpi"><small>${l}</small><b class="mono ${c}">${v}</b></div>`;
+  $('v-dash').innerHTML=`<div class="grid g6">
+  ${k('Equity',a?f(a.equity)+' $':'—')}${k('Disponibile',a?f(a.available)+' $':'—')}${k('Margine usato',a?f(a.used)+' $':'—')}
+  ${k('PnL aperto',a?sgn(up)+' $':'—',cl(up))}${k('PnL del giorno',a?sgn(a.dayPnl)+' $':'—',a?cl(a.dayPnl):'')}${k('Posizioni',`${p.length} / ${S.cfg.maxPositions}`)}</div>
+  <div class="grid g2" style="margin-top:14px">
+  <div class="card"><h3>🎯 Migliori segnali (score ≥ ${S.cfg.minScore})</h3>${top.length?`<table><tbody>${top.map(s=>`<tr><td><b>${esc(s.name)}</b> <span class="cat">${s.cat}</span></td><td>${dtag(s.direction)}</td><td>${bar(s.score)}</td><td class="mono">${fp(s.price,s.pp)}</td><td><button class="btn sm" onclick="chart('${s.symbol}')">Grafico</button></td></tr>`).join('')}</tbody></table>`:'<div class="empty">Nessun segnale sopra soglia al momento</div>'}</div>
+  <div class="card"><h3>📈 Posizioni aperte</h3>${p.length?`<table><tbody>${p.map(x=>`<tr><td><b>${esc(x.name)}</b></td><td>${dtag(x.side)}</td><td class="mono">${f(x.qty,4)}</td><td class="mono ${cl(x.pnl)}">${sgn(x.pnl)} $ (${sgn(x.pnlPct,1)}%)</td></tr>`).join('')}</tbody></table>`:'<div class="empty">Nessuna posizione aperta</div>'}</div>
+  <div class="card"><h3>🕘 Storico segnali recenti</h3>${S.history.length?`<table><tbody>${S.history.slice(0,10).map(s=>`<tr><td>${tm(s.ts)}</td><td><b>${esc(s.name)}</b></td><td>${dtag(s.direction)}</td><td>${bar(s.score)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">Ancora nessun segnale</div>'}</div>
+  <div class="card"><h3>📜 Ultimi eventi</h3><div class="log">${S.log.slice(0,10).map(l=>`<div class="l-${l.lvl}">${tm(l.t)} ${esc(l.msg)}</div>`).join('')||'<span class="mut">—</span>'}</div></div></div>`;
+}
+
+// ─── Segnali
+function sortBy(arr,s){return arr.sort((a,b)=>{const x=a[s.k],y=b[s.k];return(typeof x==='string'?x.localeCompare(y):(x||0)-(y||0))*s.d})}
+function rSig(){
+  let rows=S.signals.filter(s=>s.score>=fMin&&(fCat==='tutte'||s.cat===fCat)&&(fDir==='tutte'||s.direction===fDir)&&(!fQ||s.symbol.toLowerCase().includes(fQ)));
+  rows=sortBy(rows,sigSort);
+  const hd=[['name','Mercato'],['direction','Dir'],['score','Score'],['price','Prezzo'],['sl','Stop Loss'],['t1','TP1'],['t2','TP2'],['t3','TP3'],['rsi','RSI'],['adx','ADX'],['volRatio','Vol×'],['chg','24h %'],['qv','Vol 24h']];
+  const keep=document.activeElement&&document.activeElement.id==='sq';
+  $('v-sig').innerHTML=`<div class="chips">${['tutte',...CATS].map(c=>`<span class="chip ${fCat===c?'on':''}" data-c="${c}">${c}</span>`).join('')}<span style="width:14px"></span>
+  ${['tutte','LONG','SHORT'].map(c=>`<span class="chip ${fDir===c?'on':''}" data-d="${c}">${c}</span>`).join('')}
+  <span class="mut" style="margin-left:10px">Score min <b id="fmv">${fMin}</b></span><input type="range" min="40" max="95" value="${fMin}" id="fm" style="width:130px">
+  <input type="text" id="sq" placeholder="Cerca…" value="${esc(fQ)}" style="width:150px"><button class="btn sm" id="scanNow">↻ Scansiona ora</button></div>
+  <div class="tw"><table><thead><tr>${hd.map(([k,l])=>`<th data-s="${k}">${l}${sigSort.k===k?(sigSort.d<0?' ▼':' ▲'):''}</th>`).join('')}<th></th></tr></thead><tbody>
+  ${rows.map(s=>`<tr><td><b>${esc(s.name)}</b> <span class="cat">${s.cat}</span></td><td>${dtag(s.direction)}</td><td>${bar(s.score)}</td><td class="mono">${fp(s.price,s.pp)}</td><td class="mono dn">${fp(s.sl,s.pp)}</td>
+  ${s.tps.map(t=>`<td class="mono up">${fp(t,s.pp)}</td>`).join('')}<td class="mono">${f(s.rsi,0)}</td><td class="mono">${f(s.adx,0)}</td><td class="mono">${f(s.volRatio,1)}</td><td class="mono ${cl(s.chg)}">${sgn(s.chg)}%</td><td class="mono">${fv(s.qv)}</td>
+  <td><button class="btn sm" onclick="chart('${s.symbol}')">Grafico</button> <button class="btn sm pri" onclick="sigTrade('${s.symbol}','${s.direction}')">Trade</button></td></tr>`).join('')||'<tr><td colspan="15" class="empty">Nessun segnale con questi filtri</td></tr>'}</tbody></table></div>
+  <div class="mut" style="margin-top:8px;font-size:12px">Il punteggio (0-100) combina trend EMA, trend del timeframe superiore, MACD, RSI, volume, ADX e breakout sull'ultima candela chiusa. Non è una garanzia di profitto.</div>`;
+  if(keep){const e=$('sq');e.focus();e.setSelectionRange(e.value.length,e.value.length)}
+  document.querySelectorAll('[data-c]').forEach(e=>e.onclick=()=>{fCat=e.dataset.c;rSig()});document.querySelectorAll('[data-d]').forEach(e=>e.onclick=()=>{fDir=e.dataset.d;rSig()});
+  document.querySelectorAll('#v-sig th[data-s]').forEach(e=>e.onclick=()=>{const k=e.dataset.s;sigSort={k,d:sigSort.k===k?-sigSort.d:-1};rSig()});
+  $('fm').oninput=e=>{fMin=+e.target.value;$('fmv').textContent=fMin};$('fm').onchange=rSig;$('sq').oninput=e=>{fQ=e.target.value.toLowerCase();rSig()};
+  $('scanNow').onclick=()=>act(()=>api('scan',{method:'POST'}),'Scansione avviata');
+}
+function sigTrade(sym,dir){
+  if(!S.keysSet)return toast('Collega prima le chiavi API',1);
+  const s=S.signals.find(x=>x.symbol===sym);
+  if(!confirm(`Aprire ${dir} su ${sym} (${S.cfg.mode.toUpperCase()}) con SL e 3 TP del segnale?\nRischio: ${S.cfg.riskPct}% equity, leva ${S.cfg.leverage}x`))return;
+  act(()=>api('trade',{method:'POST',body:{symbol:sym,direction:dir,useSignal:true,leverage:S.cfg.leverage}}),'Ordine eseguito');
+}
+
+// ─── Mercato
+async function loadMkt(){try{MKT=await api('market');if(TAB==='mkt')rMkt()}catch(e){toast(e.message,1)}}
+setInterval(()=>{if(TAB==='mkt')loadMkt()},15000);
+let mC='tutte',mQ='';
+function rMkt(){
+  let rows=MKT.filter(m=>(mC==='tutte'||m.cat===mC)&&(!mQ||m.symbol.toLowerCase().includes(mQ)));rows=sortBy(rows,mktSort);
+  const keep=document.activeElement&&document.activeElement.id==='mq';
+  const cnt=c=>MKT.filter(m=>c==='tutte'||m.cat===c).length;
+  $('v-mkt').innerHTML=`<div class="chips">${['tutte',...CATS].map(c=>`<span class="chip ${mC===c?'on':''}" data-c="${c}">${c} <small>${cnt(c)}</small></span>`).join('')}<input type="text" id="mq" placeholder="Cerca simbolo…" value="${esc(mQ)}" style="width:180px"></div>
+  <div class="tw" style="max-height:72vh"><table><thead><tr>${[['name','Mercato'],['last','Prezzo'],['chg','24h %'],['high','Max 24h'],['low','Min 24h'],['qv','Volume 24h $'],['score','Score']].map(([k,l])=>`<th data-s="${k}">${l}${mktSort.k===k?(mktSort.d<0?' ▼':' ▲'):''}</th>`).join('')}<th></th></tr></thead><tbody>
+  ${rows.slice(0,400).map(m=>`<tr><td><b>${esc(m.name)}</b> <span class="cat">${m.cat}</span></td><td class="mono">${fp(m.last)}</td><td class="mono ${cl(m.chg)}">${sgn(m.chg)}%</td><td class="mono">${fp(m.high)}</td><td class="mono">${fp(m.low)}</td><td class="mono">${fv(m.qv)}</td><td>${m.score!=null?dtag(m.dir)+' '+bar(m.score):'<span class="mut">—</span>'}</td><td><button class="btn sm" onclick="chart('${m.symbol}')">Grafico</button> <button class="btn sm" onclick="goTrade('${m.symbol}')">Trade</button></td></tr>`).join('')||'<tr><td colspan="8" class="empty">Caricamento…</td></tr>'}</tbody></table></div>
+  <div class="mut" style="margin-top:8px;font-size:12px">${rows.length} contratti perpetui BingX. Lo score appare solo per i mercati inclusi nello scanner (categorie e volume minimo nei Parametri).</div>`;
+  if(keep){const e=$('mq');e.focus();e.setSelectionRange(e.value.length,e.value.length)}
+  document.querySelectorAll('#v-mkt [data-c]').forEach(e=>e.onclick=()=>{mC=e.dataset.c;rMkt()});
+  document.querySelectorAll('#v-mkt th[data-s]').forEach(e=>e.onclick=()=>{const k=e.dataset.s;mktSort={k,d:mktSort.k===k?-mktSort.d:-1};rMkt()});
+  $('mq').oninput=e=>{mQ=e.target.value.toLowerCase();rMkt()};
+}
+function goTrade(sym){window._tsym=sym;go('trade')}
+
+// ─── Posizioni
+function rPos(){
+  const p=S.positions,tot=p.reduce((s,x)=>s+x.pnl,0);
+  $('v-pos').innerHTML=`<div class="row" style="margin-bottom:12px"><b style="font-size:16px">Posizioni aperte (${p.length})</b><span class="mono ${cl(tot)}">PnL totale ${sgn(tot)} $</span><div class="sp"></div><button class="btn dng" id="closeAll" ${p.length?'':'disabled'}>Chiudi tutte</button></div>
+  <div class="tw"><table><thead><tr><th>Mercato</th><th>Lato</th><th>Quantità</th><th>Entrata</th><th>Prezzo attuale</th><th>Valore $</th><th>Margine $</th><th>Leva</th><th>Liquidazione</th><th>PnL $</th><th>PnL %</th><th>SL / TP</th><th></th></tr></thead><tbody>
+  ${p.map(x=>{const t=S.trades[x.symbol+':'+x.side];return`<tr><td><b>${esc(x.name)}</b> <span class="cat">${x.cat}</span></td><td>${dtag(x.side)}</td><td class="mono">${f(x.qty,4)}</td><td class="mono">${fp(x.entry)}</td><td class="mono">${fp(x.mark)}</td><td class="mono">${f(x.value)}</td><td class="mono">${f(x.margin)}</td><td class="mono">${x.lev}x</td><td class="mono dn">${x.liq?fp(x.liq):'—'}</td><td class="mono ${cl(x.pnl)}"><b>${sgn(x.pnl)}</b></td><td class="mono ${cl(x.pnlPct)}">${sgn(x.pnlPct,1)}%</td>
+  <td class="mono" style="font-size:11.5px">${t?`<span class="dn">${fp(t.sl)}</span>${t.be?' (BE)':''} / <span class="up">${t.tps.map(q=>fp(q.price!=null?q.price:q)).join(' · ')}</span>`:'<span class="mut">—</span>'}</td>
+  <td><button class="btn sm" onclick="chart('${x.symbol}')">Grafico</button> <button class="btn sm dng" onclick="closeP('${x.symbol}','${x.side}')">Chiudi</button></td></tr>`}).join('')||'<tr><td colspan="13" class="empty">Nessuna posizione aperta</td></tr>'}</tbody></table></div>`;
+  if($('closeAll'))$('closeAll').onclick=()=>{if(confirm('Chiudere TUTTE le posizioni a mercato?'))act(()=>api('closeall',{method:'POST'}),'Posizioni chiuse')};
+}
+function closeP(s,side){if(confirm(`Chiudere ${side} ${s} a mercato?`))act(()=>api('close',{method:'POST',body:{symbol:s,side}}),'Posizione chiusa')}
+
+// ─── Ordini
+function rOrd(){
+  const o=S.orders;
+  $('v-ord').innerHTML=`<b style="font-size:16px">Ordini aperti (${o.length})</b><div class="tw" style="margin-top:12px"><table><thead><tr><th>Mercato</th><th>Tipo</th><th>Lato</th><th>Position</th><th>Quantità</th><th>Prezzo</th><th>Trigger</th><th>Stato</th><th>Ora</th><th></th></tr></thead><tbody>
+  ${o.map(x=>`<tr><td><b>${esc(x.symbol)}</b></td><td>${esc(x.type)}</td><td>${esc(x.side)}</td><td>${esc(x.positionSide)}</td><td class="mono">${f(x.qty,4)}</td><td class="mono">${x.price?fp(x.price):'—'}</td><td class="mono">${x.stop?fp(x.stop):'—'}</td><td>${esc(x.status)}</td><td>${x.time?tm(x.time):''}</td><td><button class="btn sm dng" onclick="cancelO('${x.symbol}','${x.orderId}')">Cancella</button></td></tr>`).join('')||'<tr><td colspan="10" class="empty">Nessun ordine aperto</td></tr>'}</tbody></table></div>`;
+}
+function cancelO(s,id){act(()=>api('cancel',{method:'POST',body:{symbol:s,orderId:id}}),'Ordine cancellato')}
+
+// ─── Trade manuale
+function rTrade(){
+  if($('v-trade').dataset.ready&&!window._tsym)return;
+  $('v-trade').dataset.ready=1;
+  const opts=MKT.length?MKT.sort((a,b)=>b.qv-a.qv).map(m=>`<option value="${m.symbol}">${esc(m.name)} (${m.cat})</option>`).join(''):`<option value="BTC-USDT">BTC</option>`;
+  $('v-trade').innerHTML=`<div class="card" style="max-width:640px"><h3>⚡ Ordine a mercato con SL / TP</h3><div class="fg">
+  <div><label>Mercato</label><select id="tS">${opts}</select></div><div><label>Direzione</label><select id="tD"><option>LONG</option><option>SHORT</option></select></div>
+  <div><label>Margine (USDT)</label><input type="number" id="tU" value="20"></div><div><label>Leva</label><input type="number" id="tL" value="${S.cfg.leverage}"></div>
+  <div><label>Stop loss %</label><input type="number" id="tSL" value="2" step="0.1"></div><div><label>Take profit %</label><input type="number" id="tTP" value="4" step="0.1"></div></div>
+  <div class="row" style="margin-top:16px"><button class="btn pri" id="tGo">Esegui ordine (${S.cfg.mode.toUpperCase()})</button><span class="mut" style="font-size:12px">Posizione = margine × leva. SL e TP sono piazzati come ordini sul conto.</span></div></div>`;
+  if(!MKT.length)loadMkt().then(()=>{$('v-trade').dataset.ready='';rTrade()});
+  if(window._tsym){$('tS').value=window._tsym;window._tsym=null}
+  $('tGo').onclick=()=>{const b={symbol:$('tS').value,direction:$('tD').value,usdt:$('tU').value,leverage:$('tL').value,slPct:$('tSL').value,tpPct:$('tTP').value};
+    if(confirm(`${b.direction} ${b.symbol}\nMargine ${b.usdt}$ × ${b.leverage}x (${S.cfg.mode.toUpperCase()}). Confermi?`))act(()=>api('trade',{method:'POST',body:b}),'Ordine eseguito')};
+}
+
+// ─── Parametri
+const FIELDS=[
+ ['Scanner',[['scanIntervalSec','Intervallo scansione (s)','n'],['universeSize','Mercati analizzati (per volume)','n'],['minQuoteVolume','Volume 24h minimo ($)','n'],['timeframe','Timeframe','s',['1m','3m','5m','15m','30m','1h','4h']],['htf','Timeframe superiore (trend)','s',['15m','30m','1h','4h','1d']],['minScore','Score minimo per entrare (40-100)','n'],['blacklist','Esclusioni (es. DOGE,SHIB)','t']]],
+ ['Rischio e dimensione',[['riskPct','Rischio per trade (% equity)','n'],['maxMarginPct','Margine max per trade (% equity)','n'],['leverage','Leva','n'],['marginType','Margine','s',['ISOLATED','CROSSED']],['maxPositions','Posizioni contemporanee max','n'],['dailyLossLimitPct','Stop giornaliero (% perdita)','n'],['cooldownMin','Pausa dopo trade sullo stesso mercato (min)','n']]],
+ ['Uscite',[['slAtr','Stop loss (× ATR)','n'],['tp1R','TP1 (× rischio)','n'],['tp2R','TP2 (× rischio)','n'],['tp3R','TP3 (× rischio)','n'],['tp1Pct','Quota chiusa a TP1 (%)','n'],['tp2Pct','Quota chiusa a TP2 (%)','n'],['tp3Pct','Quota chiusa a TP3 (%)','n'],['breakeven','Sposta stop a pareggio dopo TP1','b']]],
+ ['Direzioni',[['allowLong','Consenti LONG','b'],['allowShort','Consenti SHORT','b']]]];
+function rSet(){
+  if($('v-set').dataset.ready)return;$('v-set').dataset.ready=1;const c=S.cfg;
+  $('v-set').innerHTML=`<div class="card"><div class="sec" style="margin-top:0">Mercati da scansionare</div><div class="chips" id="catChips">${CATS.map(x=>`<span class="chip ${c.categories.includes(x)?'on':''}" data-x="${x}">${x}</span>`).join('')}</div>
+  ${FIELDS.map(([t,fl])=>`<div class="sec">${t}</div><div class="fg">${fl.map(([k,l,ty,o])=>ty==='b'?`<div class="cb"><div class="sw ${c[k]?'on':''}" data-k="${k}"></div><span>${l}</span></div>`:`<div><label>${l}</label>${ty==='s'?`<select data-k="${k}">${o.map(x=>`<option ${c[k]===x?'selected':''}>${x}</option>`).join('')}</select>`:`<input data-k="${k}" type="${ty==='n'?'number':'text'}" step="any" value="${esc(c[k])}">`}</div>`).join('')}</div>`).join('')}
+  <div class="row" style="margin-top:18px"><button class="btn pri" id="saveC">Salva parametri</button><span class="mut" style="font-size:12px">Il rischio per trade e lo stop loss in ATR determinano la dimensione della posizione.</span></div></div>`;
+  $('catChips').onclick=e=>{if(e.target.dataset.x)e.target.classList.toggle('on')};
+  $('v-set').querySelectorAll('.sw').forEach(s=>s.onclick=()=>s.classList.toggle('on'));
+  $('saveC').onclick=()=>{const b={categories:[...document.querySelectorAll('#catChips .on')].map(x=>x.dataset.x)};
+    $('v-set').querySelectorAll('[data-k]').forEach(e=>{b[e.dataset.k]=e.classList.contains('sw')?e.classList.contains('on'):e.value});
+    act(()=>api('config',{method:'POST',body:b}),'Parametri salvati').then(()=>{$('v-set').dataset.ready=''})};
+}
+
+// ─── API
+function rApi(){
+  if($('v-api').dataset.ready&&document.activeElement&&['apiK','apiS'].includes(document.activeElement.id))return;
+  const c=S.cfg;const st=$('v-api').dataset.ready;$('v-api').dataset.ready=1;
+  if(st){$('apiState').innerHTML=S.keysSet?`<span class="up">● Collegato</span> · chiave ${esc(S.keyHint)}`:'<span class="mut">● Non collegato</span>';$('modeSel').value=c.mode;return}
+  $('v-api').innerHTML=`<div class="grid g2"><div class="card"><h3>🔑 Chiavi API BingX Futures</h3>
+  <div id="apiState" style="margin-bottom:12px">${S.keysSet?`<span class="up">● Collegato</span> · chiave ${esc(S.keyHint)}`:'<span class="mut">● Non collegato</span>'}</div>
+  <label>Modalità</label><select id="modeSel"><option value="demo" ${c.mode==='demo'?'selected':''}>DEMO — VST, soldi virtuali (consigliato per iniziare)</option><option value="live" ${c.mode==='live'?'selected':''}>LIVE — soldi veri</option></select>
+  <div style="height:10px"></div><label>API Key</label><input type="password" id="apiK" autocomplete="off" placeholder="Incolla la API Key"><div style="height:10px"></div>
+  <label>Secret Key</label><input type="password" id="apiS" autocomplete="off" placeholder="Incolla la Secret Key">
+  <div class="row" style="margin-top:14px"><button class="btn pri" id="apiGo">Collega e verifica</button><button class="btn dng" id="apiDel">Scollega</button></div></div>
+  <div class="card"><h3>🛡️ Come configurare in sicurezza</h3><div class="mut" style="line-height:1.7">
+  1. Su BingX crea una API Key con permessi <b>Lettura</b> + <b>Trading Futures</b>. <b>Mai</b> il permesso di prelievo.<br>2. Se possibile limita la chiave all'IP del tuo server.<br>3. Parti in modalità <b>DEMO</b>: il conto VST ha saldo virtuale e usa le stesse API.<br>4. Le chiavi inserite qui restano <b>solo nella memoria del server</b> (si perdono al riavvio). Per averle fisse imposta <code>BINGX_API_KEY</code> e <code>BINGX_API_SECRET</code> come variabili ambiente su Render.<br>5. Usa sempre HTTPS (Render lo fornisce) e una <code>APP_PASSWORD</code> lunga.</div></div></div>`;
+  $('modeSel').onchange=e=>act(()=>api('config',{method:'POST',body:{mode:e.target.value}}),'Modalità: '+e.target.value.toUpperCase());
+  $('apiGo').onclick=async()=>{const r=await act(()=>api('keys',{method:'POST',body:{apiKey:$('apiK').value,secret:$('apiS').value}}));if(r){toast(`Collegato. Equity: ${f(r.balance.equity)} $`);$('apiK').value='';$('apiS').value=''}};
+  $('apiDel').onclick=()=>{if(confirm('Scollegare le chiavi? L\'auto-trade verrà disattivato.'))act(()=>api('keys',{method:'DELETE'}),'Chiavi rimosse')};
+}
+
+// ─── Log
+function rLog(){$('v-log').innerHTML=`<div class="card"><h3>📜 Registro eventi</h3><div class="log">${S.log.map(l=>`<div class="l-${l.lvl}">${new Date(l.t).toLocaleString('it-IT')} · ${esc(l.msg)}</div>`).join('')||'<span class="mut">Nessun evento</span>'}</div></div>`}
+
+// ─── Grafico
+let CH=null,CS=null,CL=[];
+async function chart(sym,tf){
+  $('chartM').classList.add('on');tf=tf||$('cTf').value;$('cTitle').textContent=sym;$('cInfo').textContent='Caricamento…';
+  try{const k=await api(`klines?symbol=${sym}&interval=${tf}`);
+  $('cBox').innerHTML='';CH=LightweightCharts.createChart($('cBox'),{layout:{background:{color:'#0d1420'},textColor:'#9fb0cc'},grid:{vertLines:{color:'#16223a'},horzLines:{color:'#16223a'}},timeScale:{timeVisible:true,borderColor:'#1f2d47'},rightPriceScale:{borderColor:'#1f2d47'},crosshair:{mode:0}});
+  CS=CH.addCandlestickSeries({upColor:'#19d38a',downColor:'#ff4d6a',borderVisible:false,wickUpColor:'#19d38a',wickDownColor:'#ff4d6a'});CS.setData(k);
+  const sg=S.signals.find(x=>x.symbol===sym),tr=Object.values(S.trades).find(t=>t.symbol===sym);const ln=(p,c,t)=>CS.createPriceLine({price:p,color:c,lineWidth:1,lineStyle:2,title:t});
+  const L=tr?{e:tr.entry,sl:tr.sl,tps:tr.tps.map(x=>x.price)}:sg?{e:sg.price,sl:sg.sl,tps:sg.tps}:null;
+  if(L){ln(L.e,'#4f8cff','Entry');ln(L.sl,'#ff4d6a','SL');L.tps.forEach((p,i)=>ln(p,'#19d38a','TP'+(i+1)))}
+  CH.timeScale().fitContent();
+  $('cInfo').innerHTML=sg?`Segnale: ${dtag(sg.direction)} score <b>${sg.score}</b> · ${esc(sg.reasons.join(', ')||'—')} · RSI ${f(sg.rsi,0)} · ADX ${f(sg.adx,0)} · ATR ${f(sg.atrPct,2)}%`:'Nessun segnale attivo su questo mercato (o non incluso nello scanner).';
+  }catch(e){$('cInfo').textContent=e.message}
+}
+$('cTf').onchange=()=>chart($('cTitle').textContent);
+$('chartM').onclick=e=>{if(e.target===$('chartM'))$('chartM').classList.remove('on')};
+
+if(PW)start();
+</script>
+</body>
+</html>
