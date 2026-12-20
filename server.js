@@ -605,10 +605,10 @@ function scorePhantomPair(pair) {
 
   let score = 0;
   const reasons = [];
-  if (liq >= 250000) { score += 25; reasons.push('Liq>250k'); } else if (liq >= 50000) { score += 16; reasons.push('Liq>50k'); } else if (liq >= 15000) score += 8;
+  if (liq >= 250000) { score += 25; reasons.push('Liq>250k'); } else if (liq >= 50000) { score += 16; reasons.push('Liq>50k'); } else if (liq >= 15000) { score += 8; }
   if (ratio >= 2 && ratio <= 18) { score += 25; reasons.push('Vol/Liq sano'); } else if (ratio > 0.8) { score += 14; reasons.push('Vol attivo'); }
-  if (buyRatio >= 0.58 && (buys + sells) >= 80) { score += 22; reasons.push('Buy pressure'); } else if (buyRatio >= 0.52) score += 12;
-  if (h1 >= 4 && h1 <= 90) { score += 15; reasons.push('Momentum 1h'); } else if (h1 > 0) score += 7;
+  if (buyRatio >= 0.58 && (buys + sells) >= 80) { score += 22; reasons.push('Buy pressure'); } else if (buyRatio >= 0.52) { score += 12; }
+  if (h1 >= 4 && h1 <= 90) { score += 15; reasons.push('Momentum 1h'); } else if (h1 > 0) { score += 7; }
   if (m5 > -8 && h24 > -25) { score += 13; reasons.push('No dump'); }
 
   const estImpactPct = liq > 0 ? Math.min(99, (pCfg.buySolAmount * 150 / liq) * 100) : 99;
@@ -938,51 +938,50 @@ app.get('/api/pump/image', wrap(async (req, res) => {
 }));
 app.get('/api/pump/coin', wrap(async (req, res) => {
   const mint = pump.validateMint(req.query.mint);
-  const meta = await pump.inspectMint(mint);
 
-  let market = null;
-  const dexRes = await Promise.allSettled([
+  const [metaRes, dexRes, pumpRes] = await Promise.allSettled([
+    pump.inspectMint(mint),
     fetch(`https://api.dexscreener.com/tokens/v1/solana/${encodeURIComponent(mint)}`, { signal: AbortSignal.timeout(5000) })
-      .then(r => (r.ok ? r.json() : null))
-  ]);
-  const pairs = Array.isArray(dexRes[0]?.value) ? dexRes[0].value : [];
-  pairs.sort((a, b) => (+b.liquidity?.usd || 0) - (+a.liquidity?.usd || 0));
-  const best = pairs[0];
-  if (best) {
-    market = {
-      source: 'dexscreener',
-      name: best.baseToken?.name || '',
-      symbol: best.baseToken?.symbol || '',
-      dexId: best.dexId || '',
-      pairAddress: best.pairAddress || '',
-      url: best.url || '',
-      imageUrl: normalizeAssetUrl(best.info?.imageUrl || ''),
-      priceUsd: best.priceUsd != null ? +best.priceUsd : null,
-      priceNative: best.priceNative != null ? +best.priceNative : null,
-      liquidityUsd: best.liquidity?.usd != null ? +best.liquidity.usd : null,
-      fdv: best.fdv != null ? +best.fdv : null,
-      marketCap: best.marketCap != null ? +best.marketCap : null,
-      volume24h: best.volume?.h24 != null ? +best.volume.h24 : null,
-      txns24h: { buys: best.txns?.h24?.buys ?? null, sells: best.txns?.h24?.sells ?? null },
-      changePct: { m5: best.priceChange?.m5 ?? null, h1: best.priceChange?.h1 ?? null, h6: best.priceChange?.h6 ?? null, h24: best.priceChange?.h24 ?? null }
-    };
-  }
-
-  let pumpMeta = null;
-  const pumpRes = await Promise.allSettled([
+      .then(r => (r.ok ? r.json() : null)),
     fetch(`https://frontend-api-v3.pump.fun/coins/${encodeURIComponent(mint)}`, { signal: AbortSignal.timeout(5000) })
       .then(r => (r.ok ? r.json() : null))
   ]);
-  const c = pumpRes[0]?.status === 'fulfilled' ? pumpRes[0].value : null;
-  if (c) {
-    pumpMeta = {
-      name: c.name || '', symbol: c.symbol || '',
-      imageUri: normalizeAssetUrl(c.image_uri || ''), uri: normalizeAssetUrl(c.uri || c.metadata_uri || ''),
-      description: c.description || '', complete: !!c.complete, raydiumPool: c.raydium_pool || null,
-      virtualSolReserves: c.virtual_sol_reserves != null ? +c.virtual_sol_reserves / 1e9 : null,
-      usdMarketCap: c.usd_market_cap != null ? +c.usd_market_cap : null
-    };
-  }
+
+  const meta = metaRes.status === 'fulfilled' ? metaRes.value : {
+    mint, exists: false, walletBalanceUi: 0, walletBalanceRaw: '0',
+    mintAuthority: null, freezeAuthority: null, topHolders: [], top1Pct: null, top5Pct: 0
+  };
+
+  const pairs = Array.isArray(dexRes.status === 'fulfilled' ? dexRes.value : null) ? dexRes.value : [];
+  pairs.sort((a, b) => (+b.liquidity?.usd || 0) - (+a.liquidity?.usd || 0));
+  const best = pairs[0];
+
+  const market = best ? {
+    source: 'dexscreener',
+    name: best.baseToken?.name || '',
+    symbol: best.baseToken?.symbol || '',
+    dexId: best.dexId || '',
+    pairAddress: best.pairAddress || '',
+    url: best.url || '',
+    imageUrl: normalizeAssetUrl(best.info?.imageUrl || ''),
+    priceUsd: best.priceUsd != null ? +best.priceUsd : null,
+    priceNative: best.priceNative != null ? +best.priceNative : null,
+    liquidityUsd: best.liquidity?.usd != null ? +best.liquidity.usd : null,
+    fdv: best.fdv != null ? +best.fdv : null,
+    marketCap: best.marketCap != null ? +best.marketCap : null,
+    volume24h: best.volume?.h24 != null ? +best.volume.h24 : null,
+    txns24h: { buys: best.txns?.h24?.buys ?? null, sells: best.txns?.h24?.sells ?? null },
+    changePct: { m5: best.priceChange?.m5 ?? null, h1: best.priceChange?.h1 ?? null, h6: best.priceChange?.h6 ?? null, h24: best.priceChange?.h24 ?? null }
+  } : null;
+
+  const c = pumpRes.status === 'fulfilled' ? pumpRes.value : null;
+  const pumpMeta = c ? {
+    name: c.name || '', symbol: c.symbol || '',
+    imageUri: normalizeAssetUrl(c.image_uri || ''), uri: normalizeAssetUrl(c.uri || c.metadata_uri || ''),
+    description: c.description || '', complete: !!c.complete, raydiumPool: c.raydium_pool || null,
+    virtualSolReserves: c.virtual_sol_reserves != null ? +c.virtual_sol_reserves / 1e9 : null,
+    usdMarketCap: c.usd_market_cap != null ? +c.usd_market_cap : null
+  } : null;
 
   let metaImg = '';
   if (!market?.imageUrl && !pumpMeta?.imageUri && pumpMeta?.uri) {
@@ -1007,7 +1006,11 @@ app.get('/api/pump/coin', wrap(async (req, res) => {
     pump: pumpMeta,
     onChain: meta,
     evalMetrics,
-    estimatedValueUsd
+    estimatedValueUsd,
+    warnings: [
+      ...(metaRes.status === 'rejected' ? ['RPC on-chain non disponibile'] : []),
+      ...(!best && !c ? ['Nessuna coppia/metadata trovata su DexScreener o Pump.fun'] : [])
+    ]
   });
 }));
 
