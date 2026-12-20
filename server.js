@@ -391,7 +391,7 @@ async function executePlan(plan) {
       await bx('POST', '/openApi/swap/v2/trade/leverage', { symbol: plan.symbol, side: 'SHORT', leverage: plan.leverage }, true).catch(() => { });
     }
 
-    const entry = await bx('POST', '/openApi/swap/v2/trade/order', { symbol: plan.symbol, side: entrySide, positionSide: posSide, type: 'MARKET', quantity: qty }, true);
+    await bx('POST', '/openApi/swap/v2/trade/order', { symbol: plan.symbol, side: entrySide, positionSide: posSide, type: 'MARKET', quantity: qty }, true);
     log('ok', `ENTRATA ${plan.direction} ${plan.symbol} qty ${qty} lev ${plan.leverage}x (${plan.source})`);
 
     const t = { symbol: plan.symbol, direction: plan.direction, qty, entry: plan.entryRef, sl: plan.sl, tps: plan.tps, slOrderId: '', tpOrderIds: [], be: false, ts: Date.now(), score: plan.score || 0, source: plan.source };
@@ -602,8 +602,96 @@ app.get('/api/pump/state', wrap(async (req, res) => {
     tokens
   });
 }));
+app.get('/api/pump/wallet', wrap(async (req, res) => {
+  const address = pump.validateAddress(req.query.address, 'Wallet Phantom/Solana');
+  const [solBalance, tokens] = await Promise.all([
+    pump.getSolBalanceFor(address),
+    pump.getWalletTokensFor(address)
+  ]);
+  res.json({ address, solBalance, tokens });
+}));
 app.get('/api/pump/inspect', wrap(async (req, res) => {
   res.json(await pump.inspectMint(req.query.mint));
+}));
+app.get('/api/pump/coin', wrap(async (req, res) => {
+  const mint = pump.validateMint(req.query.mint);
+  const meta = await pump.inspectMint(mint);
+
+  let market = null;
+  try {
+    const r = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(mint)}`, {
+      signal: AbortSignal.timeout(8000)
+    });
+    if (r.ok) {
+      const j = await r.json();
+      const pairs = Array.isArray(j.pairs) ? j.pairs.filter(p => p.chainId === 'solana') : [];
+      pairs.sort((a, b) => (+b.liquidity?.usd || 0) - (+a.liquidity?.usd || 0));
+      const best = pairs[0];
+      if (best) {
+        market = {
+          source: 'dexscreener',
+          name: best.baseToken?.name || '',
+          symbol: best.baseToken?.symbol || '',
+          dexId: best.dexId || '',
+          pairAddress: best.pairAddress || '',
+          url: best.url || '',
+          imageUrl: best.info?.imageUrl || '',
+          priceUsd: best.priceUsd != null ? +best.priceUsd : null,
+          priceNative: best.priceNative != null ? +best.priceNative : null,
+          liquidityUsd: best.liquidity?.usd != null ? +best.liquidity.usd : null,
+          fdv: best.fdv != null ? +best.fdv : null,
+          marketCap: best.marketCap != null ? +best.marketCap : null,
+          volume24h: best.volume?.h24 != null ? +best.volume.h24 : null,
+          txns24h: { buys: best.txns?.h24?.buys ?? null, sells: best.txns?.h24?.sells ?? null },
+          changePct: {
+            m5: best.priceChange?.m5 ?? null,
+            h1: best.priceChange?.h1 ?? null,
+            h6: best.priceChange?.h6 ?? null,
+            h24: best.priceChange?.h24 ?? null
+          }
+        };
+      }
+    }
+  } catch (_) { /* fallback sotto */ }
+
+  let pumpMeta = null;
+  try {
+    const r = await fetch(`https://frontend-api-v3.pump.fun/coins/${encodeURIComponent(mint)}`, {
+      signal: AbortSignal.timeout(8000)
+    });
+    if (r.ok) {
+      const c = await r.json();
+      pumpMeta = {
+        name: c.name || '',
+        symbol: c.symbol || '',
+        imageUri: c.image_uri || '',
+        description: c.description || '',
+        complete: !!c.complete,
+        raydiumPool: c.raydium_pool || null,
+        virtualSolReserves: c.virtual_sol_reserves != null ? +c.virtual_sol_reserves / 1e9 : null,
+        usdMarketCap: c.usd_market_cap != null ? +c.usd_market_cap : null,
+        createdTimestamp: c.created_timestamp || null,
+        twitter: c.twitter || '',
+        telegram: c.telegram || '',
+        website: c.website || ''
+      };
+    }
+  } catch (_) { /* opzionale */ }
+
+  const estimatedValueUsd = (market?.priceUsd != null && meta.walletBalanceUi != null)
+    ? market.priceUsd * meta.walletBalanceUi
+    : null;
+
+  res.json({
+    mint,
+    name: market?.name || pumpMeta?.name || mint.slice(0, 6) + '…' + mint.slice(-4),
+    symbol: market?.symbol || pumpMeta?.symbol || 'TOKEN',
+    image: market?.imageUrl || pumpMeta?.imageUri || '',
+    market,
+    pump: pumpMeta,
+    onChain: meta,
+    estimatedValueUsd
+  });
 }));
 app.post('/api/pump/buy', wrap(async (req, res) => {
   res.json(await pump.buy(req.body || {}));
