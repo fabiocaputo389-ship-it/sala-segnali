@@ -283,7 +283,16 @@ async function rPump(){
   const coinCache={};
 
   $('v-pump').innerHTML=`<div class="grid g2">
-    <div class="card" id="pManualCard"><h3>🚀 Esecuzione Manuale Phantom / Solana</h3>
+    <div class="card" id="pManualCard">
+      <h3>🔎 Ricerca cripto con il contratto pump.fun</h3>
+      <div class="row" style="margin-bottom:10px">
+        <input type="text" id="pfContract" placeholder="Incolla contratto pump.fun / Mint Solana (es. ...pump)" style="flex:1">
+        <button class="btn pri" id="pfSearchBtn">Cerca</button>
+        <button class="btn sm" id="pfClearBlackBtn" title="Rimuove il contratto dalla Blacklist">Rimuovi da blacklist</button>
+      </div>
+      <div id="pfBlackWarn" class="alert a-w hide" style="margin-bottom:10px"></div>
+
+      <h3>🚀 Esecuzione Manuale Phantom / Solana</h3>
       <div class="mut" style="margin-bottom:10px">Wallet: <span class="mono">${esc(st.wallet||'Non configurato')}</span> · Saldo: <b class="mono">${st.solBalance!=null?f(st.solBalance,4)+' SOL':'—'}</b> · Speso oggi: <b class="mono">${f(st.spentTodaySol||0,3)} / ${f(pc.maxDailySol||0.5,2)} SOL</b></div>
       <div class="fg">
         <div style="grid-column:1/-1"><label>Contract Address (Mint)</label><input type="text" id="pMint" placeholder="Inserisci mint Solana (Base58)"></div>
@@ -348,6 +357,14 @@ async function rPump(){
     }));
   };
 
+  const checkBlacklist=mint=>{
+    const clean=(mint||'').trim();
+    const list=($('pfBlack').value||'').split(/[\s,;]+/).map(s=>s.trim()).filter(Boolean);
+    const hit=clean && list.includes(clean);
+    $('pfBlackWarn').classList.toggle('hide',!hit);
+    if(hit)$('pfBlackWarn').textContent='Questo contratto è nella Blacklist Mint: lo scanner automatico lo esclude.';
+  };
+
   const renderSignals=()=>{
     const sigs=st.signals||[];
     $('pSigTbl').innerHTML=`<div class="tw" style="max-height:300px"><table><thead><tr><th>Token</th><th>Score</th><th>Liq $</th><th>Vol 24h</th><th>1h %</th><th>Impatto</th><th></th></tr></thead><tbody>
@@ -391,14 +408,14 @@ async function rPump(){
         </tr>`;
       }).join('')||`<tr><td colspan="5" class="empty">${q?'Nessun token trovato con questo filtro':'Nessun token a saldo > 0'}</td></tr>`}
     </tbody></table></div>`;
-    $('pTbl').querySelectorAll('[data-use]').forEach(b=>b.onclick=()=>{$('pMint').value=b.dataset.use;loadCoinCard(b.dataset.use,{scroll:true});toast('CA copiato nel campo trade')});
+    $('pTbl').querySelectorAll('[data-use]').forEach(b=>b.onclick=()=>{$('pMint').value=b.dataset.use;$('pfContract').value=b.dataset.use;loadCoinCard(b.dataset.use,{scroll:true});toast('CA copiato nel campo trade')});
     $('pTbl').querySelectorAll('[data-coin]').forEach(b=>b.onclick=()=>loadCoinCard(b.dataset.coin,{scroll:true}));
   };
 
   const renderCoinCard=c=>{
     const m=c.market, p=c.pump, oc=c.onChain, chg=m?.changePct||{};
     const u=c._img||'';
-    const badge=p?.complete?'<span class="badge b-demo">AMM / DEX</span>':'<span class="badge b-live">LIVE</span>';
+    const badge=p?.complete?'<span class="badge b-demo">AMM / DEX</span>':'<span class="badge b-live">PUMP / LIVE</span>';
     $('pCoinCard').innerHTML=`
       <div class="row" style="gap:12px;margin-bottom:12px">
         ${u?`<img src="${esc(u)}" alt="" style="width:48px;height:48px;border-radius:12px;object-fit:cover;border:1px solid var(--line)">`:''}
@@ -419,6 +436,7 @@ async function rPump(){
         <span class="cat">Mint Auth: ${oc?.mintAuthority?'ATTIVA':'REVOCATA'}</span>
         <span class="cat">Freeze Auth: ${oc?.freezeAuthority?'ATTIVA':'REVOCATA'}</span>
         <span class="cat">Δ 1h: ${chg.h1!=null?sgn(chg.h1,1)+'%':'—'}</span>
+        <a target="_blank" rel="noreferrer" href="https://pump.fun/coin/${esc(c.mint)}">pump.fun</a>
         <a target="_blank" rel="noreferrer" href="https://solscan.io/token/${esc(c.mint)}">Solscan</a>
         ${m?.url?`<a target="_blank" rel="noreferrer" href="${esc(m.url)}">DexScreener</a>`:''}
       </div>`;
@@ -427,11 +445,13 @@ async function rPump(){
   const loadCoinCard=async(mint,opts={})=>{
     const clean=(mint||'').trim();
     if(!clean){
-      $('pCoinCard').innerHTML='<div class="alert a-w">Inserisci un Contract Address (Mint) Solana.</div>';
+      $('pCoinCard').innerHTML='<div class="alert a-w">Inserisci un contratto pump.fun / Mint Solana.</div>';
       return;
     }
     $('pMint').value=clean;
-    $('pCoinCard').innerHTML='<div class="alert a-i">Caricamento scheda token…</div>';
+    $('pfContract').value=clean;
+    checkBlacklist(clean);
+    $('pCoinCard').innerHTML='<div class="alert a-i">Ricerca contratto pump.fun in corso…</div>';
     if(opts.scroll)$('pManualCard')?.scrollIntoView({behavior:'smooth',block:'start'});
     try{
       const c=await api('pump/coin?mint='+encodeURIComponent(clean));
@@ -443,7 +463,7 @@ async function rPump(){
         $('pCoinCard').insertAdjacentHTML('beforeend',`<div class="alert a-w" style="margin-top:8px">${esc(c.warnings.join(' · '))}</div>`);
       }
     }catch(e){
-      $('pCoinCard').innerHTML=`<div class="alert a-e">Errore scheda Mint: ${esc(e.message)}</div>`;
+      $('pCoinCard').innerHTML=`<div class="alert a-e">Errore ricerca contratto: ${esc(e.message)}</div>`;
       toast(e.message,1);
     }
   };
@@ -462,7 +482,7 @@ async function rPump(){
   Promise.all((st.signals||[]).slice(0,10).map(async s=>{if(s.image){s._img=await getAuthImgUrl(s.image)}})).then(renderSignals);
   Promise.all(viewTokens.slice(0,10).map(async t=>{try{const c=await api('pump/coin?mint='+encodeURIComponent(t.mint));await hydrateImgs([c]);coinCache[t.mint]=c}catch(_){}})).then(renderTable);
 
-  $('pfSave').onclick=()=>act(()=>api('phantom/config',{method:'POST',body:{
+  const savePhantomConfig=toastMsg=>act(()=>api('phantom/config',{method:'POST',body:{
     autoBuy:$('pfAutoBuy').checked,
     autoManage:$('pfAutoManage').checked,
     minScore:+$('pfScore').value,
@@ -480,7 +500,18 @@ async function rPump(){
     blockFreeze:$('pFreeze').checked,
     blockMintAuth:$('pfMintAuth').checked,
     blacklistMints:$('pfBlack').value
-  }}),'Parametri Bot Phantom salvati').then(()=>{$('v-pump').dataset.ready=''});
+  }}),toastMsg||'Parametri Bot Phantom salvati').then(()=>{$('v-pump').dataset.ready=''});
+
+  $('pfSave').onclick=()=>savePhantomConfig();
+
+  $('pfClearBlackBtn').onclick=()=>{
+    const target=($('pfContract').value||$('pMint').value||'').trim();
+    if(!target)return toast('Inserisci prima il contratto da rimuovere',1);
+    const next=($('pfBlack').value||'').split(/[\s,;]+/).map(s=>s.trim()).filter(s=>s && s!==target).join(', ');
+    $('pfBlack').value=next;
+    checkBlacklist(target);
+    savePhantomConfig('Contratto rimosso dalla blacklist');
+  };
 
   $('pfScan').onclick=()=>act(()=>api('phantom/scan',{method:'POST'}),'Scansione Phantom avviata');
   $('pSearchCa').oninput=e=>{caFilter=e.target.value;renderTable()};
@@ -500,16 +531,27 @@ async function rPump(){
 
   const payload=(extra={})=>({mint:$('pMint').value.trim(),pool:$('pPool').value,slippagePct:+$('pSlip').value,priorityFeeSol:+$('pFee').value,...extra});
   $('pInspect').onclick=()=>loadCoinCard($('pMint').value);
+  $('pfSearchBtn').onclick=()=>loadCoinCard($('pfContract').value);
+
   let mintTimer=null;
-  const scheduleMintLookup=()=>{
-    clearTimeout(mintTimer);
-    const v=$('pMint').value.trim();
-    if(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v)){
-      mintTimer=setTimeout(()=>loadCoinCard(v),350);
-    }
+  const bindContractInput=el=>{
+    const schedule=()=>{
+      clearTimeout(mintTimer);
+      const v=el.value.trim();
+      $('pMint').value=v;
+      $('pfContract').value=v;
+      checkBlacklist(v);
+      if(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v)){
+        mintTimer=setTimeout(()=>loadCoinCard(v),350);
+      }
+    };
+    el.addEventListener('input',schedule);
+    el.addEventListener('paste',()=>setTimeout(schedule,50));
+    el.addEventListener('keydown',e=>{if(e.key==='Enter')loadCoinCard(el.value)});
   };
-  $('pMint').addEventListener('input',scheduleMintLookup);
-  $('pMint').addEventListener('paste',()=>setTimeout(scheduleMintLookup,50));
+  bindContractInput($('pMint'));
+  bindContractInput($('pfContract'));
+
   $('pBuy').onclick=()=>act(()=>api('pump/buy',{method:'POST',body:payload({solAmount:+$('pSol').value,tpPct:+$('pfTp').value,slPct:+$('pfSl').value,blockFreeze:$('pFreeze').checked,blockMintAuth:$('pfMintAuth').checked})}),'Acquisto confermato on-chain').then(()=>{$('v-pump').dataset.ready=''});
   $('pSell50').onclick=()=>act(()=>api('pump/sell',{method:'POST',body:payload({amount:'50%',slippagePct:+$('pfSlipSell').value})}),'Vendita 50% confermata on-chain').then(()=>{$('v-pump').dataset.ready=''});
   $('pSell100').onclick=()=>act(()=>api('pump/sell',{method:'POST',body:payload({amount:'100%',slippagePct:+$('pfSlipSell').value})}),'Vendita 100% confermata on-chain').then(()=>{$('v-pump').dataset.ready=''});
