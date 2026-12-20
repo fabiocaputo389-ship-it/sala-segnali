@@ -31,10 +31,10 @@ nav{display:flex;gap:4px;padding:10px 18px 0;overflow-x:auto;scrollbar-width:non
 nav button{background:none;border:0;border-bottom:2px solid transparent;color:var(--mut);padding:9px 14px;cursor:pointer;white-space:nowrap;font-weight:600}
 nav button.on{color:var(--tx);border-color:var(--acc)}nav button:hover{color:var(--tx)}
 main{padding:16px 18px 60px;max-width:1500px;margin:0 auto}
-.grid{display:grid;gap:14px}.g6{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}.g2{grid-template-columns:repeat(auto-fit,minmax(360px,1fr))}
+.grid{display:grid;gap:14px}.g6{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}.g2{grid-template-columns:repeat(auto-fit,minmax(360px,1fr))}
 .card{background:linear-gradient(180deg,var(--card),#0f1726);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px}
 .card h3{margin:0 0 10px;font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:.8px;font-weight:700;display:flex;align-items:center;gap:8px}
-.kpi small{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.7px}.kpi b{display:block;font-size:24px;margin-top:3px}
+.kpi small{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.7px}.kpi b{display:block;font-size:20px;margin-top:3px}
 .tw{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--card)}
 table{width:100%;border-collapse:collapse;font-size:13px}th{position:sticky;top:0;background:#0e1626;color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.6px;text-align:right;padding:9px 10px;cursor:pointer;white-space:nowrap}
 td{padding:8px 10px;text-align:right;border-top:1px solid #172338;white-space:nowrap}th:first-child,td:first-child{text-align:left}tr:hover td{background:#16223a66}
@@ -58,7 +58,7 @@ label{display:block;font-size:12px;color:var(--mut);margin-bottom:4px}
 .hide{display:none!important}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .empty{padding:30px;text-align:center;color:var(--mut)}
 a{color:var(--acc)}
-@media(max-width:700px){main{padding:12px 10px 60px}header{padding:8px 10px}.kpi b{font-size:19px}}
+@media(max-width:700px){main{padding:12px 10px 60px}header{padding:8px 10px}.kpi b{font-size:17px}}
 </style>
 </head>
 <body>
@@ -242,10 +242,91 @@ async function rPump(){
   if($('v-pump').dataset.ready)return;
   $('v-pump').dataset.ready=1;
   const st=await api('pump/state').catch(()=>({configured:false,wallet:'',solBalance:null,tokens:[]}));
-  const tokens=st.tokens||[];
+  let viewTokens=(st.tokens||[]).map(t=>({...t}));
+  let viewAddr=st.wallet||'';
+  let viewSol=st.solBalance;
+  let caFilter='';
+  const coinCache={};
+
+  const renderTable=()=>{
+    const q=caFilter.trim().toLowerCase();
+    const rows=q?viewTokens.filter(t=>t.mint.toLowerCase().includes(q)||(coinCache[t.mint]?.symbol||'').toLowerCase().includes(q)||(coinCache[t.mint]?.name||'').toLowerCase().includes(q)):viewTokens;
+    $('pTbl').innerHTML=`<div class="tw"><table><thead><tr><th>Moneta</th><th>CA</th><th>Saldo</th><th>Valore $</th><th></th></tr></thead><tbody>
+      ${rows.map(t=>{
+        const c=coinCache[t.mint];
+        const pxUsd=c?.market?.priceUsd;
+        const valUsd=(pxUsd!=null)?pxUsd*t.amount:null;
+        return`<tr>
+          <td><div class="row" style="gap:6px">${c?.image?`<img src="${esc(c.image)}" alt="" style="width:20px;height:20px;border-radius:50%;object-fit:cover">`:''}<b>${esc(c?.symbol||t.mint.slice(0,4))}</b><span class="mut" style="font-size:11px">${esc(c?.name||'')}</span></div></td>
+          <td class="mono" title="${esc(t.mint)}">${esc(t.mint.slice(0,5)+'…'+t.mint.slice(-4))}</td>
+          <td class="mono">${f(t.amount,4)}</td>
+          <td class="mono">${valUsd!=null?f(valUsd,2)+' $':'—'}</td>
+          <td><button class="btn sm" data-use="${esc(t.mint)}">Usa CA</button> <button class="btn sm" data-coin="${esc(t.mint)}">Scheda</button></td>
+        </tr>`;
+      }).join('')||`<tr><td colspan="5" class="empty">${q?'Nessun token trovato con questo filtro':'Nessun token a saldo > 0'}</td></tr>`}
+    </tbody></table></div>`;
+    $('pTbl').querySelectorAll('[data-use]').forEach(b=>b.onclick=()=>{$('pMint').value=b.dataset.use;toast('CA copiato nel campo trade')});
+    $('pTbl').querySelectorAll('[data-coin]').forEach(b=>b.onclick=()=>loadCoinCard(b.dataset.coin));
+  };
+
+  const renderCoinCard=c=>{
+    const m=c.market, p=c.pump, oc=c.onChain, chg=m?.changePct||{};
+    const badge=p?.complete?'<span class="badge b-demo">GRADUATO / AMM</span>':'<span class="badge b-live">BONDING / LIVE</span>';
+    $('pCoinCard').innerHTML=`
+      <div class="row" style="gap:12px;margin-bottom:12px">
+        ${c.image?`<img src="${esc(c.image)}" alt="" style="width:48px;height:48px;border-radius:12px;object-fit:cover;border:1px solid var(--line)">`:''}
+        <div>
+          <div class="row" style="gap:8px"><b style="font-size:17px">${esc(c.name)}</b><span class="cat">${esc(c.symbol)}</span>${badge}</div>
+          <div class="mono mut" style="font-size:11.5px">${esc(c.mint)}</div>
+        </div>
+      </div>
+      ${p?.description?`<div class="mut" style="font-size:12.5px;margin-bottom:10px">${esc(p.description)}</div>`:''}
+      <div class="grid g6" style="margin-bottom:12px">
+        <div class="card kpi"><small>Prezzo USD</small><b class="mono">${m?.priceUsd!=null?fp(m.priceUsd):'—'}</b></div>
+        <div class="card kpi"><small>Prezzo SOL</small><b class="mono">${m?.priceNative!=null?f(m.priceNative,6):'—'}</b></div>
+        <div class="card kpi"><small>Market Cap</small><b class="mono">${(m?.marketCap??p?.usdMarketCap)!=null?fv(m?.marketCap??p?.usdMarketCap)+' $':'—'}</b></div>
+        <div class="card kpi"><small>Liquidità</small><b class="mono">${m?.liquidityUsd!=null?fv(m.liquidityUsd)+' $':'—'}</b></div>
+        <div class="card kpi"><small>Vol 24h</small><b class="mono">${m?.volume24h!=null?fv(m.volume24h)+' $':'—'}</b></div>
+        <div class="card kpi"><small>Valore saldo</small><b class="mono">${c.estimatedValueUsd!=null?f(c.estimatedValueUsd,2)+' $':'—'}</b></div>
+      </div>
+      <div class="row" style="margin-bottom:10px;font-size:12.5px">
+        <span>Δ 5m: <b class="mono ${cl(chg.m5)}">${chg.m5!=null?sgn(chg.m5,1)+'%':'—'}</b></span>
+        <span>Δ 1h: <b class="mono ${cl(chg.h1)}">${chg.h1!=null?sgn(chg.h1,1)+'%':'—'}</b></span>
+        <span>Δ 6h: <b class="mono ${cl(chg.h6)}">${chg.h6!=null?sgn(chg.h6,1)+'%':'—'}</b></span>
+        <span>Δ 24h: <b class="mono ${cl(chg.h24)}">${chg.h24!=null?sgn(chg.h24,1)+'%':'—'}</b></span>
+        ${m?.txns24h?`<span class="mut">Tx 24h: <b class="up">${m.txns24h.buys??0}B</b> / <b class="dn">${m.txns24h.sells??0}S</b></span>`:''}
+      </div>
+      <div class="row" style="margin-bottom:10px;font-size:12px">
+        <span class="cat">Mint Auth: ${oc?.mintAuthority?'ATTIVA':'REVOCATA'}</span>
+        <span class="cat">Freeze Auth: ${oc?.freezeAuthority?'ATTIVA':'REVOCATA'}</span>
+        <span class="cat">Saldo wallet: ${f(oc?.walletBalanceUi||0,4)}</span>
+        <a target="_blank" rel="noreferrer" href="https://solscan.io/token/${esc(c.mint)}">Solscan</a>
+        <a target="_blank" rel="noreferrer" href="https://pump.fun/coin/${esc(c.mint)}">pump.fun</a>
+        ${m?.url?`<a target="_blank" rel="noreferrer" href="${esc(m.url)}">DexScreener</a>`:''}
+      </div>
+      <div class="tw"><table><thead><tr><th>Top Holder</th><th>Quantità</th></tr></thead><tbody>
+        ${(oc?.topHolders||[]).map(h=>`<tr><td class="mono">${esc(h.address.slice(0,6)+'…'+h.address.slice(-4))}</td><td class="mono">${f(h.uiAmount,2)}</td></tr>`).join('')||'<tr><td colspan="2" class="empty">Nessun dato holder</td></tr>'}
+      </tbody></table></div>`;
+  };
+
+  const loadCoinCard=async mint=>{
+    const clean=(mint||'').trim();
+    if(!clean)return toast('Inserisci un Contract Address',1);
+    $('pMint').value=clean;
+    await act(async()=>{
+      const c=await api('pump/coin?mint='+encodeURIComponent(clean));
+      coinCache[c.mint]=c;
+      if(!viewTokens.some(x=>x.mint===c.mint)){
+        viewTokens=[{mint:c.mint,amount:c.onChain?.walletBalanceUi||0,decimals:c.onChain?.decimals||0},...viewTokens];
+      }
+      renderCoinCard(c);
+      renderTable();
+    });
+  };
+
   $('v-pump').innerHTML=`<div class="grid g2">
     <div class="card"><h3>🚀 Trading reale via Contract Address (pump.fun)</h3>
-      <div class="mut" style="margin-bottom:10px">Wallet: <span class="mono">${esc(st.wallet||'Non configurato (SOLANA_PRIVATE_KEY)')}</span> · Saldo: <b class="mono">${st.solBalance!=null?f(st.solBalance,4)+' SOL':'—'}</b></div>
+      <div class="mut" style="margin-bottom:10px">Wallet bot: <span class="mono">${esc(st.wallet||'Non configurato (SOLANA_PRIVATE_KEY)')}</span> · Saldo: <b class="mono">${st.solBalance!=null?f(st.solBalance,4)+' SOL':'—'}</b></div>
       <div class="fg">
         <div style="grid-column:1/-1"><label>Contract Address (Mint)</label><input type="text" id="pMint" placeholder="Inserisci mint Solana (Base58)"></div>
         <div><label>Importo (SOL)</label><input type="number" id="pSol" value="0.05" step="0.01" min="0.001"></div>
@@ -255,21 +336,56 @@ async function rPump(){
         <div class="cb"><input type="checkbox" id="pFreeze" checked style="width:auto"><span>Blocca se Freeze Authority attiva</span></div>
       </div>
       <div class="row" style="margin-top:14px">
-        <button class="btn" id="pInspect">🔍 Controlla CA</button>
+        <button class="btn" id="pInspect">🔍 Scheda completa CA</button>
         <button class="btn ok" id="pBuy">Buy SOL</button>
         <button class="btn" id="pSell50">Sell 50%</button>
         <button class="btn dng" id="pSell100">Sell 100%</button>
       </div>
-      <div id="pMeta" class="log" style="margin-top:12px"></div>
+      <div id="pCoinCard" style="margin-top:14px"></div>
     </div>
-    <div class="card"><h3>📦 Saldo token reali nel wallet</h3>
-      <div class="tw"><table><thead><tr><th>Mint</th><th>Saldo</th><th></th></tr></thead><tbody>
-      ${tokens.map(t=>`<tr><td class="mono">${esc(t.mint.slice(0,6)+'…'+t.mint.slice(-4))}</td><td class="mono">${f(t.amount,4)}</td><td><button class="btn sm" onclick="$('pMint').value='${t.mint}'">Usa CA</button></td></tr>`).join('')||'<tr><td colspan="3" class="empty">Nessun token a saldo > 0</td></tr>'}
-      </tbody></table></div>
+    <div class="card"><h3>📦 Tabella Token · Ricerca CA & Wallet Phantom</h3>
+      <div class="row" style="margin-bottom:8px">
+        <input type="text" id="pSearchCa" placeholder="Filtra / cerca moneta per CA, ticker o nome…" style="flex:1">
+        <button class="btn sm" id="pFindCa">Carica CA</button>
+      </div>
+      <div class="row" style="margin-bottom:10px">
+        <input type="text" id="pPhantom" placeholder="Cerca indirizzo Phantom (pubKey)…" style="flex:1">
+        <button class="btn sm" id="pFindWallet">Carica Phantom</button>
+        <button class="btn sm" id="pResetWallet">Mio wallet</button>
+      </div>
+      <div id="pWalletInfo" class="mut" style="margin-bottom:8px;font-size:12px"></div>
+      <div id="pTbl"></div>
     </div>
   </div>`;
+
+  const updateWalletInfo=()=>{
+    $('pWalletInfo').innerHTML=viewAddr
+      ? `Indirizzo visualizzato: <span class="mono">${esc(viewAddr.slice(0,6)+'…'+viewAddr.slice(-4))}</span> · Saldo: <b class="mono">${viewSol!=null?f(viewSol,4)+' SOL':'—'}</b>`
+      : 'Nessun indirizzo selezionato';
+  };
+  updateWalletInfo();
+  renderTable();
+  Promise.all(viewTokens.slice(0,12).map(async t=>{try{coinCache[t.mint]=await api('pump/coin?mint='+encodeURIComponent(t.mint))}catch(_){}})).then(renderTable);
+
+  $('pSearchCa').oninput=e=>{caFilter=e.target.value;renderTable()};
+  $('pFindCa').onclick=()=>loadCoinCard($('pSearchCa').value);
+  $('pFindWallet').onclick=()=>act(async()=>{
+    const addr=$('pPhantom').value.trim();
+    if(!addr)throw new Error('Inserisci un indirizzo Phantom');
+    const w=await api('pump/wallet?address='+encodeURIComponent(addr));
+    viewAddr=w.address; viewSol=w.solBalance; viewTokens=w.tokens||[]; caFilter=''; $('pSearchCa').value='';
+    updateWalletInfo(); renderTable();
+    await Promise.all(viewTokens.slice(0,12).map(async t=>{try{coinCache[t.mint]=await api('pump/coin?mint='+encodeURIComponent(t.mint))}catch(_){}}));
+    renderTable();
+  },'Wallet Phantom caricato');
+  $('pResetWallet').onclick=()=>act(async()=>{
+    const fresh=await api('pump/state');
+    viewAddr=fresh.wallet||''; viewSol=fresh.solBalance; viewTokens=fresh.tokens||[]; caFilter=''; $('pSearchCa').value=''; $('pPhantom').value='';
+    updateWalletInfo(); renderTable();
+  });
+
   const payload=(extra={})=>({mint:$('pMint').value.trim(),pool:$('pPool').value,...extra});
-  $('pInspect').onclick=()=>act(async()=>{const m=await api('pump/inspect?mint='+encodeURIComponent($('pMint').value.trim()));$('pMeta').innerHTML=`<pre class="mono">${esc(JSON.stringify(m,null,2))}</pre>`});
+  $('pInspect').onclick=()=>loadCoinCard($('pMint').value);
   $('pBuy').onclick=()=>act(()=>api('pump/buy',{method:'POST',body:payload({solAmount:+$('pSol').value,slippagePct:+$('pSlip').value,priorityFeeSol:+$('pFee').value,blockFreeze:$('pFreeze').checked})}),'Acquisto confermato on-chain').then(()=>{$('v-pump').dataset.ready=''});
   $('pSell50').onclick=()=>act(()=>api('pump/sell',{method:'POST',body:payload({amount:'50%',slippagePct:+$('pSlip').value,priorityFeeSol:+$('pFee').value})}),'Vendita 50% confermata on-chain').then(()=>{$('v-pump').dataset.ready=''});
   $('pSell100').onclick=()=>act(()=>api('pump/sell',{method:'POST',body:payload({amount:'100%',slippagePct:+$('pSlip').value,priorityFeeSol:+$('pFee').value})}),'Vendita 100% confermata on-chain').then(()=>{$('v-pump').dataset.ready=''});
