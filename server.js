@@ -79,6 +79,14 @@ const CFG_SCHEMA = {
 };
 function clamp(x, a, b) { if (!isFinite(x)) return a; return Math.min(b, Math.max(a, x)); }
 
+function normalizeAssetUrl(u) {
+  if (!u) return '';
+  const s = String(u).trim();
+  if (s.startsWith('ipfs://')) return 'https://ipfs.io/ipfs/' + s.slice(7).replace(/^ipfs\//, '');
+  if (s.startsWith('ar://')) return 'https://arweave.net/' + s.slice(5);
+  return s;
+}
+
 // ───────────────────────── Log & Services ─────────────────────────
 const LOG = [];
 function log(lvl, msg) {
@@ -317,11 +325,28 @@ async function isHedge() {
   return dual;
 }
 async function getBalance() {
-  const d = await bx('GET', '/openApi/swap/v2/user/balance', {}, true);
-  const b = d.balance || d;
+  let raw;
+  try {
+    raw = await bx('GET', '/openApi/swap/v3/user/balance', {}, true);
+  } catch (_) {
+    raw = await bx('GET', '/openApi/swap/v2/user/balance', {}, true);
+  }
+  const list = Array.isArray(raw)
+    ? raw
+    : (Array.isArray(raw?.balance) ? raw.balance : [raw?.balance || raw]);
+  const b = list.find(x => x && ['USDT', 'VST'].includes(String(x.asset || '').toUpperCase())) || list[0] || {};
+  const bal = +(b.balance ?? b.walletBalance ?? 0) || 0;
+  const eq = +(b.equity ?? b.balance ?? b.walletBalance ?? 0) || 0;
+  const avail = +(b.availableMargin ?? b.availableBalance ?? b.free ?? 0) || 0;
+  const used = +(b.usedMargin ?? b.initialMargin ?? 0) || 0;
   return {
-    asset: b.asset || 'USDT', balance: +b.balance, equity: +b.equity, available: +b.availableMargin,
-    used: +b.usedMargin, upnl: +b.unrealizedProfit, rpnl: +b.realisedProfit
+    asset: b.asset || 'USDT',
+    balance: bal,
+    equity: eq,
+    available: avail,
+    used,
+    upnl: +(b.unrealizedProfit ?? 0) || 0,
+    rpnl: +(b.realisedProfit ?? 0) || 0
   };
 }
 async function getPositions() {
@@ -635,7 +660,7 @@ app.get('/api/pump/coin', wrap(async (req, res) => {
           dexId: best.dexId || '',
           pairAddress: best.pairAddress || '',
           url: best.url || '',
-          imageUrl: best.info?.imageUrl || '',
+          imageUrl: normalizeAssetUrl(best.info?.imageUrl || ''),
           priceUsd: best.priceUsd != null ? +best.priceUsd : null,
           priceNative: best.priceNative != null ? +best.priceNative : null,
           liquidityUsd: best.liquidity?.usd != null ? +best.liquidity.usd : null,
@@ -664,7 +689,8 @@ app.get('/api/pump/coin', wrap(async (req, res) => {
       pumpMeta = {
         name: c.name || '',
         symbol: c.symbol || '',
-        imageUri: c.image_uri || '',
+        imageUri: normalizeAssetUrl(c.image_uri || ''),
+        uri: normalizeAssetUrl(c.uri || c.metadata_uri || ''),
         description: c.description || '',
         complete: !!c.complete,
         raydiumPool: c.raydium_pool || null,
@@ -678,6 +704,18 @@ app.get('/api/pump/coin', wrap(async (req, res) => {
     }
   } catch (_) { /* opzionale */ }
 
+  let metaImg = '';
+  if (!market?.imageUrl && !pumpMeta?.imageUri && pumpMeta?.uri) {
+    try {
+      const mr = await fetch(pumpMeta.uri, { signal: AbortSignal.timeout(6000) });
+      if (mr.ok) {
+        const mj = await mr.json();
+        metaImg = normalizeAssetUrl(mj.image || mj.image_uri || '');
+      }
+    } catch (_) { /* opzionale */ }
+  }
+
+  const image = market?.imageUrl || pumpMeta?.imageUri || metaImg || '';
   const estimatedValueUsd = (market?.priceUsd != null && meta.walletBalanceUi != null)
     ? market.priceUsd * meta.walletBalanceUi
     : null;
@@ -686,7 +724,7 @@ app.get('/api/pump/coin', wrap(async (req, res) => {
     mint,
     name: market?.name || pumpMeta?.name || mint.slice(0, 6) + '…' + mint.slice(-4),
     symbol: market?.symbol || pumpMeta?.symbol || 'TOKEN',
-    image: market?.imageUrl || pumpMeta?.imageUri || '',
+    image,
     market,
     pump: pumpMeta,
     onChain: meta,
