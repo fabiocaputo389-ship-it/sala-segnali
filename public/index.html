@@ -91,6 +91,13 @@ a{color:var(--acc)}
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const imgUrl=u=>{
+  if(!u)return'';
+  const s=String(u).trim();
+  if(s.startsWith('ipfs://'))return'https://ipfs.io/ipfs/'+s.slice(7).replace(/^ipfs\//,'');
+  if(s.startsWith('ar://'))return'https://arweave.net/'+s.slice(5);
+  return s;
+};
 let PW=localStorage.getItem('ss_pw')||'', S=null, TAB='dash', MKT=[], mktSort={k:'qv',d:-1}, sigSort={k:'score',d:-1};
 let fCat='tutte',fDir='tutte',fMin=60,fQ='';
 const CATS=['crypto','azioni','materie prime','forex','indici'];
@@ -254,10 +261,11 @@ async function rPump(){
     $('pTbl').innerHTML=`<div class="tw"><table><thead><tr><th>Moneta</th><th>CA</th><th>Saldo</th><th>Valore $</th><th></th></tr></thead><tbody>
       ${rows.map(t=>{
         const c=coinCache[t.mint];
+        const u=imgUrl(c?.image);
         const pxUsd=c?.market?.priceUsd;
         const valUsd=(pxUsd!=null)?pxUsd*t.amount:null;
         return`<tr>
-          <td><div class="row" style="gap:6px">${c?.image?`<img src="${esc(c.image)}" alt="" style="width:20px;height:20px;border-radius:50%;object-fit:cover">`:''}<b>${esc(c?.symbol||t.mint.slice(0,4))}</b><span class="mut" style="font-size:11px">${esc(c?.name||'')}</span></div></td>
+          <td><div class="row" style="gap:6px">${u?`<img src="${esc(u)}" alt="" onerror="this.style.display='none'" style="width:20px;height:20px;border-radius:50%;object-fit:cover">`:''}<b>${esc(c?.symbol||t.mint.slice(0,4))}</b><span class="mut" style="font-size:11px">${esc(c?.name||'')}</span></div></td>
           <td class="mono" title="${esc(t.mint)}">${esc(t.mint.slice(0,5)+'…'+t.mint.slice(-4))}</td>
           <td class="mono">${f(t.amount,4)}</td>
           <td class="mono">${valUsd!=null?f(valUsd,2)+' $':'—'}</td>
@@ -271,10 +279,11 @@ async function rPump(){
 
   const renderCoinCard=c=>{
     const m=c.market, p=c.pump, oc=c.onChain, chg=m?.changePct||{};
+    const u=imgUrl(c.image);
     const badge=p?.complete?'<span class="badge b-demo">GRADUATO / AMM</span>':'<span class="badge b-live">BONDING / LIVE</span>';
     $('pCoinCard').innerHTML=`
       <div class="row" style="gap:12px;margin-bottom:12px">
-        ${c.image?`<img src="${esc(c.image)}" alt="" style="width:48px;height:48px;border-radius:12px;object-fit:cover;border:1px solid var(--line)">`:''}
+        ${u?`<img src="${esc(u)}" alt="" onerror="this.style.display='none'" style="width:48px;height:48px;border-radius:12px;object-fit:cover;border:1px solid var(--line)">`:''}
         <div>
           <div class="row" style="gap:8px"><b style="font-size:17px">${esc(c.name)}</b><span class="cat">${esc(c.symbol)}</span>${badge}</div>
           <div class="mono mut" style="font-size:11.5px">${esc(c.mint)}</div>
