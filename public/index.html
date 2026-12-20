@@ -283,7 +283,7 @@ async function rPump(){
   const coinCache={};
 
   $('v-pump').innerHTML=`<div class="grid g2">
-    <div class="card"><h3>🚀 Esecuzione Manuale Phantom / Solana</h3>
+    <div class="card" id="pManualCard"><h3>🚀 Esecuzione Manuale Phantom / Solana</h3>
       <div class="mut" style="margin-bottom:10px">Wallet: <span class="mono">${esc(st.wallet||'Non configurato')}</span> · Saldo: <b class="mono">${st.solBalance!=null?f(st.solBalance,4)+' SOL':'—'}</b> · Speso oggi: <b class="mono">${f(st.spentTodaySol||0,3)} / ${f(pc.maxDailySol||0.5,2)} SOL</b></div>
       <div class="fg">
         <div style="grid-column:1/-1"><label>Contract Address (Mint)</label><input type="text" id="pMint" placeholder="Inserisci mint Solana (Base58)"></div>
@@ -361,7 +361,7 @@ async function rPump(){
         <td><button class="btn sm" data-sig-ca="${esc(s.mint)}">Usa</button> <button class="btn sm ok" data-sig-buy="${esc(s.mint)}">Buy</button></td>
       </tr>`).join('')||'<tr><td colspan="7" class="empty">Scanner Solana in avvio…</td></tr>'}
     </tbody></table></div>`;
-    $('pSigTbl').querySelectorAll('[data-sig-ca]').forEach(b=>b.onclick=()=>{$('pMint').value=b.dataset.sigCa;loadCoinCard(b.dataset.sigCa)});
+    $('pSigTbl').querySelectorAll('[data-sig-ca]').forEach(b=>b.onclick=()=>loadCoinCard(b.dataset.sigCa,{scroll:true}));
     $('pSigTbl').querySelectorAll('[data-sig-buy]').forEach(b=>b.onclick=()=>act(()=>api('pump/buy',{method:'POST',body:{mint:b.dataset.sigBuy,solAmount:+$('pSol').value,slippagePct:+$('pSlip').value,priorityFeeSol:+$('pFee').value,pool:$('pPool').value,tpPct:+$('pfTp').value,slPct:+$('pfSl').value,blockFreeze:$('pFreeze').checked,blockMintAuth:$('pfMintAuth').checked}}),'Buy Phantom confermato').then(()=>{$('v-pump').dataset.ready=''}));
   };
 
@@ -391,8 +391,8 @@ async function rPump(){
         </tr>`;
       }).join('')||`<tr><td colspan="5" class="empty">${q?'Nessun token trovato con questo filtro':'Nessun token a saldo > 0'}</td></tr>`}
     </tbody></table></div>`;
-    $('pTbl').querySelectorAll('[data-use]').forEach(b=>b.onclick=()=>{$('pMint').value=b.dataset.use;toast('CA copiato nel campo trade')});
-    $('pTbl').querySelectorAll('[data-coin]').forEach(b=>b.onclick=()=>loadCoinCard(b.dataset.coin));
+    $('pTbl').querySelectorAll('[data-use]').forEach(b=>b.onclick=()=>{$('pMint').value=b.dataset.use;loadCoinCard(b.dataset.use,{scroll:true});toast('CA copiato nel campo trade')});
+    $('pTbl').querySelectorAll('[data-coin]').forEach(b=>b.onclick=()=>loadCoinCard(b.dataset.coin,{scroll:true}));
   };
 
   const renderCoinCard=c=>{
@@ -424,17 +424,28 @@ async function rPump(){
       </div>`;
   };
 
-  const loadCoinCard=async mint=>{
+  const loadCoinCard=async(mint,opts={})=>{
     const clean=(mint||'').trim();
-    if(!clean)return toast('Inserisci un Contract Address',1);
+    if(!clean){
+      $('pCoinCard').innerHTML='<div class="alert a-w">Inserisci un Contract Address (Mint) Solana.</div>';
+      return;
+    }
     $('pMint').value=clean;
-    await act(async()=>{
+    $('pCoinCard').innerHTML='<div class="alert a-i">Caricamento scheda token…</div>';
+    if(opts.scroll)$('pManualCard')?.scrollIntoView({behavior:'smooth',block:'start'});
+    try{
       const c=await api('pump/coin?mint='+encodeURIComponent(clean));
       await hydrateImgs([c]);
       coinCache[c.mint]=c;
       renderCoinCard(c);
       renderTable();
-    });
+      if(c.warnings?.length){
+        $('pCoinCard').insertAdjacentHTML('beforeend',`<div class="alert a-w" style="margin-top:8px">${esc(c.warnings.join(' · '))}</div>`);
+      }
+    }catch(e){
+      $('pCoinCard').innerHTML=`<div class="alert a-e">Errore scheda Mint: ${esc(e.message)}</div>`;
+      toast(e.message,1);
+    }
   };
 
   const updateWalletInfo=()=>{
@@ -473,7 +484,7 @@ async function rPump(){
 
   $('pfScan').onclick=()=>act(()=>api('phantom/scan',{method:'POST'}),'Scansione Phantom avviata');
   $('pSearchCa').oninput=e=>{caFilter=e.target.value;renderTable()};
-  $('pFindCa').onclick=()=>loadCoinCard($('pSearchCa').value);
+  $('pFindCa').onclick=()=>loadCoinCard($('pSearchCa').value,{scroll:true});
   $('pFindWallet').onclick=()=>act(async()=>{
     const addr=$('pPhantom').value.trim();
     if(!addr)throw new Error('Inserisci un indirizzo Phantom');
@@ -482,13 +493,23 @@ async function rPump(){
     updateWalletInfo(); renderTable();
   },'Wallet Phantom caricato');
   $('pResetWallet').onclick=()=>act(async()=>{
-    const fresh=await api('phantom/state');
+    const fresh=await api('pump/state');
     viewAddr=fresh.wallet||''; viewSol=fresh.solBalance; viewTokens=fresh.tokens||[]; caFilter=''; $('pSearchCa').value=''; $('pPhantom').value='';
     updateWalletInfo(); renderTable();
   });
 
   const payload=(extra={})=>({mint:$('pMint').value.trim(),pool:$('pPool').value,slippagePct:+$('pSlip').value,priorityFeeSol:+$('pFee').value,...extra});
   $('pInspect').onclick=()=>loadCoinCard($('pMint').value);
+  let mintTimer=null;
+  const scheduleMintLookup=()=>{
+    clearTimeout(mintTimer);
+    const v=$('pMint').value.trim();
+    if(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v)){
+      mintTimer=setTimeout(()=>loadCoinCard(v),350);
+    }
+  };
+  $('pMint').addEventListener('input',scheduleMintLookup);
+  $('pMint').addEventListener('paste',()=>setTimeout(scheduleMintLookup,50));
   $('pBuy').onclick=()=>act(()=>api('pump/buy',{method:'POST',body:payload({solAmount:+$('pSol').value,tpPct:+$('pfTp').value,slPct:+$('pfSl').value,blockFreeze:$('pFreeze').checked,blockMintAuth:$('pfMintAuth').checked})}),'Acquisto confermato on-chain').then(()=>{$('v-pump').dataset.ready=''});
   $('pSell50').onclick=()=>act(()=>api('pump/sell',{method:'POST',body:payload({amount:'50%',slippagePct:+$('pfSlipSell').value})}),'Vendita 50% confermata on-chain').then(()=>{$('v-pump').dataset.ready=''});
   $('pSell100').onclick=()=>act(()=>api('pump/sell',{method:'POST',body:payload({amount:'100%',slippagePct:+$('pfSlipSell').value})}),'Vendita 100% confermata on-chain').then(()=>{$('v-pump').dataset.ready=''});
