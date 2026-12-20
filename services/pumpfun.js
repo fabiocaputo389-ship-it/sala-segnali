@@ -4,6 +4,8 @@ const bs58 = require('bs58');
 const { Connection, Keypair, PublicKey, VersionedTransaction } = require('@solana/web3.js');
 
 const BASE58_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const TOKEN_PROGRAM_ID = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+const TOKEN_2022_PROGRAM_ID = new PublicKey('TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb');
 
 class PumpFunService {
   constructor(opts = {}) {
@@ -31,16 +33,25 @@ class PumpFunService {
     return this.keypair ? this.keypair.publicKey.toBase58() : '';
   }
 
-  validateMint(mint) {
-    const m = String(mint || '').trim();
-    if (!BASE58_RE.test(m)) throw new Error('Contract Address (mint) Solana non valido');
+  validateAddress(addr, label = 'Indirizzo Solana') {
+    const m = String(addr || '').trim();
+    if (!BASE58_RE.test(m)) throw new Error(`${label} non valido`);
     return m;
+  }
+
+  validateMint(mint) {
+    return this.validateAddress(mint, 'Contract Address (mint) Solana');
+  }
+
+  async getSolBalanceFor(address) {
+    const pk = new PublicKey(this.validateAddress(address, 'Wallet Solana'));
+    const lamports = await this.connection.getBalance(pk, 'confirmed');
+    return lamports / 1e9;
   }
 
   async getSolBalance() {
     if (!this.keypair) return null;
-    const lamports = await this.connection.getBalance(this.keypair.publicKey, 'confirmed');
-    return lamports / 1e9;
+    return this.getSolBalanceFor(this.keypair.publicKey.toBase58());
   }
 
   async getTokenBalanceUi(mint) {
@@ -53,16 +64,13 @@ class PumpFunService {
     );
   }
 
-  async getWalletTokens() {
-    if (!this.keypair) return [];
-    const TOKEN_PROGRAM_ID = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
-    const TOKEN_2022_PROGRAM_ID = new PublicKey('TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb');
+  async getWalletTokensFor(address) {
+    const pk = new PublicKey(this.validateAddress(address, 'Wallet Solana'));
     const [v1, v2] = await Promise.all([
-      this.connection.getParsedTokenAccountsByOwner(this.keypair.publicKey, { programId: TOKEN_PROGRAM_ID }).catch(() => ({ value: [] })),
-      this.connection.getParsedTokenAccountsByOwner(this.keypair.publicKey, { programId: TOKEN_2022_PROGRAM_ID }).catch(() => ({ value: [] }))
+      this.connection.getParsedTokenAccountsByOwner(pk, { programId: TOKEN_PROGRAM_ID }).catch(() => ({ value: [] })),
+      this.connection.getParsedTokenAccountsByOwner(pk, { programId: TOKEN_2022_PROGRAM_ID }).catch(() => ({ value: [] }))
     ]);
-    const all = [...(v1.value || []), ...(v2.value || [])];
-    return all
+    return [...(v1.value || []), ...(v2.value || [])]
       .map(a => {
         const info = a.account.data.parsed.info;
         return {
@@ -72,6 +80,11 @@ class PumpFunService {
         };
       })
       .filter(t => t.amount > 0);
+  }
+
+  async getWalletTokens() {
+    if (!this.keypair) return [];
+    return this.getWalletTokensFor(this.keypair.publicKey.toBase58());
   }
 
   async inspectMint(mint) {
