@@ -1,363 +1,378 @@
 'use strict';
+/**
+ * Servizio Solana / Phantom / Pump.fun (zero dipendenze esterne, fetch nativo).
+ * - Decodifica chiave privata Base58 (64 byte secretKey o 32 byte seed) o JSON array di byte.
+ * - Firma transazioni versioned (v0) restituite da PumpPortal Local Trade API.
+ * - Controlli sicurezza on-chain: mint/freeze authority, top holders, wallet tokens e panic sell-all.
+ */
+const crypto = require('crypto');
 
-const bs58 = require('bs58');
-const { Connection, Keypair, PublicKey, VersionedTransaction } = require('@solana/web3.js');
+const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+const BASE58_MAP = (() => {
+  const m = new Map();
+  for (let i = 0; i < BASE58_ALPHABET.length; i++) m.set(BASE58_ALPHABET[i], i);
+  return m;
+})();
 
-const BASE58_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-const TOKEN_PROGRAM_ID = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
-const TOKEN_2022_PROGRAM_ID = new PublicKey('TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb');
+const TOKEN_PROGRAM_ID = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+const TOKEN_2022_PROGRAM_ID = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
 const WSOL_MINT = 'So11111111111111111111111111111111111111112';
 
-class PumpFunService {
-  constructor(opts = {}) {
-    this.rpcUrl = opts.rpcUrl || process.env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com';
-    this.connection = new Connection(this.rpcUrl, { commitment: 'confirmed' });
-    this.log = typeof opts.log === 'function' ? opts.log : () => {};
-    this.keypair = this._loadKeypair(process.env.SOLANA_PRIVATE_KEY || '');
-    this._busy = false;
-  }
-
-  _loadKeypair(secret) {
-    if (!secret) return null;
-    const raw = secret.trim();
-    if (raw.startsWith('[')) {
-      return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(raw)));
+function decodeBase58(str) {
+  const s = String(str || '').trim();
+  if (!s) throw new Error('Stringa Base58 vuota');
+  const bytes = [0];
+  for (let i = 0; i < s.length; i++) {
+    const val = BASE58_MAP.get(s[i]);
+    if (val === undefined) throw new Error('Carattere Base58 non valido');
+    let carry = val;
+    for (let j = 0; j < bytes.length; j++) {
+      carry += bytes[j] * 58;
+      bytes[j] = carry & 0xff;
+      carry >>= 8;
     }
-    return Keypair.fromSecretKey(bs58.decode(raw));
+    while (carry > 0) {
+      bytes.push(carry & 0xff);
+      carry >>= 8;
+    }
+  }
+  for (let i = 0; i < s.length && s[i] === '1'; i++) bytes.push(0);
+  return Buffer.from(bytes.reverse());
+}
+
+function encodeBase58(buf) {
+  const b = Buffer.from(buf);
+  if (!b.length) return '';
+  const digits = [0];
+  for (let i = 0; i < b.length; i++) {
+    let carry = b[i];
+    for (let j = 0; j < digits.length; j++) {
+      carry += digits[j] << 8;
+      digits[j] = carry % 58;
+      carry = (carry / 58) | 0;
+    }
+    while (carry > 0) {
+      digits.push(carry % 58);
+      carry = (carry / 58) | 0;
+    }
+  }
+  let out = '';
+  for (let i = 0; i < b.length && b[i] === 0; i++) out += '1';
+  for (let i = digits.length - 1; i >= 0; i--) out += BASE58_ALPHABET[digits[i]];
+  return out;
+}
+
+const PKCS8_ED25519_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
+
+function signEd25519(messageBytes, seed32) {
+  const keyObj = crypto.createPrivateKey({
+    key: Buffer.concat([PKCS8_ED25519_PREFIX, seed32]),
+    format: 'der',
+    type: 'pkcs8'
+  });
+  return crypto.sign(null, messageBytes, keyObj);
+}
+
+function parseKeypair(raw) {
+  if (!raw) return null;
+  const trimmed = String(raw).trim();
+  let secretBytes;
+  if (trimmed.startsWith('[')) {
+    const arr = JSON.parse(trimmed);
+    if (!Array.isArray(arr)) throw new Error('SOLANA_PRIVATE_KEY JSON non valido');
+    secretBytes = Buffer.from(arr);
+  } else {
+    secretBytes = decodeBase58(trimmed);
+  }
+  if (secretBytes.length === 64) {
+    const seed = secretBytes.subarray(0, 32);
+    const pub = secretBytes.subarray(32, 64);
+    return { secretKey: secretBytes, seed, publicKeyBytes: pub, publicKey: encodeBase58(pub) };
+  }
+  if (secretBytes.length === 32) {
+    const keyObj = crypto.createPrivateKey({
+      key: Buffer.concat([PKCS8_ED25519_PREFIX, secretBytes]),
+      format: 'der',
+      type: 'pkcs8'
+    });
+    const spki = crypto.createPublicKey(keyObj).export({ format: 'der', type: 'spki' });
+    const pub = spki.subarray(spki.length - 32);
+    return { secretKey: Buffer.concat([secretBytes, pub]), seed: secretBytes, publicKeyBytes: pub, publicKey: encodeBase58(pub) };
+  }
+  throw new Error('SOLANA_PRIVATE_KEY deve essere 32 o 64 byte (Base58 o array JSON)');
+}
+
+function readCompactU16(buf, offset) {
+  let value = 0, shift = 0, pos = offset;
+  for (;;) {
+    if (pos >= buf.length) throw new Error('Compact-u16 fuori dai limiti');
+    const elem = buf[pos++];
+    value |= (elem & 0x7f) << shift;
+    if ((elem & 0x80) === 0) break;
+    shift += 7;
+  }
+  return { value, nextOffset: pos };
+}
+
+function signVersionedTransaction(txBytes, keypair) {
+  const buf = Buffer.from(txBytes);
+  const sigCountInfo = readCompactU16(buf, 0);
+  const sigCount = sigCountInfo.value;
+  const sigsStart = sigCountInfo.nextOffset;
+  const msgStart = sigsStart + sigCount * 64;
+  if (msgStart >= buf.length) throw new Error('Transazione versioned troncata');
+
+  const message = buf.subarray(msgStart);
+  const staticAccountKeysCountInfo = readCompactU16(message, 3);
+  const staticKeysStart = staticAccountKeysCountInfo.nextOffset;
+  const staticKeysCount = staticAccountKeysCountInfo.value;
+
+  let signerIndex = -1;
+  for (let i = 0; i < staticKeysCount; i++) {
+    const start = staticKeysStart + i * 32;
+    const end = start + 32;
+    if (end > message.length) break;
+    if (message.subarray(start, end).equals(keypair.publicKeyBytes)) {
+      signerIndex = i;
+      break;
+    }
+  }
+  if (signerIndex < 0 || signerIndex >= sigCount) {
+    throw new Error('Wallet del server non presente tra i firmatari richiesti dalla transazione');
   }
 
-  isConfigured() {
-    return !!this.keypair;
+  const signature = signEd25519(message, keypair.seed);
+  const signed = Buffer.from(buf);
+  signature.copy(signed, sigsStart + signerIndex * 64);
+  return signed;
+}
+
+class PumpFunService {
+  constructor({ log } = {}) {
+    this.log = log || (() => {});
+    this.rpcUrl = process.env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com';
+    this.portalUrl = process.env.PUMPPORTAL_API_URL || 'https://pumpportal.fun/api/trade-local';
+    this.keypair = null;
+    this.initError = '';
+    try {
+      if (process.env.SOLANA_PRIVATE_KEY) {
+        this.keypair = parseKeypair(process.env.SOLANA_PRIVATE_KEY);
+        this.log('ok', `Wallet Solana/Phantom configurato: ${this.keypair.publicKey}`);
+      }
+    } catch (e) {
+      this.initError = e.message;
+      this.log('err', `SOLANA_PRIVATE_KEY non valida: ${e.message}`);
+    }
   }
 
-  getWalletAddress() {
-    return this.keypair ? this.keypair.publicKey.toBase58() : '';
-  }
+  isConfigured() { return !!this.keypair; }
+  getWalletAddress() { return this.keypair ? this.keypair.publicKey : ''; }
 
   validateAddress(addr, label = 'Indirizzo Solana') {
     const m = String(addr || '').trim();
-    if (!BASE58_RE.test(m)) throw new Error(`${label} non valido`);
+    if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(m)) throw new Error(`${label} non valido (Base58)`);
+    const decoded = decodeBase58(m);
+    if (decoded.length !== 32) throw new Error(`${label} non valido (lunghezza chiave != 32 byte)`);
     return m;
   }
 
   validateMint(mint) {
-    return this.validateAddress(mint, 'Contract Address (mint) Solana');
+    return this.validateAddress(mint, 'Mint / Contract Address');
+  }
+
+  async rpc(method, params = []) {
+    const r = await fetch(this.rpcUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      signal: AbortSignal.timeout(12000)
+    });
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j) throw new Error(`RPC HTTP ${r.status}`);
+    if (j.error) throw new Error(`RPC ${j.error.message || JSON.stringify(j.error)}`);
+    return j.result;
   }
 
   async getSolBalanceFor(address) {
-    const pk = new PublicKey(this.validateAddress(address, 'Wallet Solana'));
-    const lamports = await this.connection.getBalance(pk, 'confirmed');
-    return lamports / 1e9;
+    const owner = this.validateAddress(address, 'Wallet Solana');
+    const res = await this.rpc('getBalance', [owner, { commitment: 'confirmed' }]);
+    return (res?.value ?? 0) / 1e9;
   }
 
   async getSolBalance() {
     if (!this.keypair) return null;
-    return this.getSolBalanceFor(this.keypair.publicKey.toBase58());
-  }
-
-  async getTokenBalanceRawAndUi(mint) {
-    if (!this.keypair) return { raw: '0', ui: 0, decimals: 0 };
-    const pk = new PublicKey(this.validateMint(mint));
-    const [v1, v2] = await Promise.all([
-      this.connection.getParsedTokenAccountsByOwner(this.keypair.publicKey, { programId: TOKEN_PROGRAM_ID }).catch(() => ({ value: [] })),
-      this.connection.getParsedTokenAccountsByOwner(this.keypair.publicKey, { programId: TOKEN_2022_PROGRAM_ID }).catch(() => ({ value: [] }))
-    ]);
-    let rawSum = 0n;
-    let uiSum = 0;
-    let decimals = 0;
-    for (const a of [...(v1.value || []), ...(v2.value || [])]) {
-      const info = a.account?.data?.parsed?.info;
-      if (!info || info.mint !== mint) continue;
-      rawSum += BigInt(info.tokenAmount.amount || '0');
-      uiSum += Number(info.tokenAmount.uiAmount || 0);
-      decimals = Number(info.tokenAmount.decimals || 0);
-    }
-    return { raw: rawSum.toString(), ui: uiSum, decimals };
-  }
-
-  async getTokenBalanceUi(mint) {
-    const b = await this.getTokenBalanceRawAndUi(mint);
-    return b.ui;
+    return this.getSolBalanceFor(this.keypair.publicKey);
   }
 
   async getWalletTokensFor(address) {
-    const pk = new PublicKey(this.validateAddress(address, 'Wallet Solana'));
-    const [v1, v2] = await Promise.all([
-      this.connection.getParsedTokenAccountsByOwner(pk, { programId: TOKEN_PROGRAM_ID }).catch(() => ({ value: [] })),
-      this.connection.getParsedTokenAccountsByOwner(pk, { programId: TOKEN_2022_PROGRAM_ID }).catch(() => ({ value: [] }))
-    ]);
-    return [...(v1.value || []), ...(v2.value || [])]
-      .map(a => {
-        const info = a.account.data.parsed.info;
-        return {
-          mint: info.mint,
-          amount: Number(info.tokenAmount.uiAmount || 0),
-          rawAmount: String(info.tokenAmount.amount || '0'),
-          decimals: info.tokenAmount.decimals
-        };
-      })
-      .filter(t => t.amount > 0);
+    const owner = this.validateAddress(address, 'Wallet Solana');
+    const byMint = new Map();
+    for (const programId of [TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID]) {
+      try {
+        const res = await this.rpc('getTokenAccountsByOwner', [
+          owner,
+          { programId },
+          { encoding: 'jsonParsed', commitment: 'confirmed' }
+        ]);
+        for (const item of res?.value || []) {
+          const info = item?.account?.data?.parsed?.info;
+          if (!info) continue;
+          const mint = info.mint;
+          const uiAmount = Number(info.tokenAmount?.uiAmount ?? 0);
+          const decimals = Number(info.tokenAmount?.decimals ?? 0);
+          const rawAmount = String(info.tokenAmount?.amount ?? '0');
+          if (!mint || uiAmount <= 0) continue;
+          const prev = byMint.get(mint);
+          if (prev) {
+            prev.amount += uiAmount;
+            prev.rawAmount = (BigInt(prev.rawAmount) + BigInt(rawAmount)).toString();
+          } else {
+            byMint.set(mint, { mint, amount: uiAmount, decimals, rawAmount, programId });
+          }
+        }
+      } catch (_) { /* ignora programmi non supportati dall'RPC */ }
+    }
+    return [...byMint.values()].sort((a, b) => b.amount - a.amount);
   }
 
   async getWalletTokens() {
     if (!this.keypair) return [];
-    return this.getWalletTokensFor(this.keypair.publicKey.toBase58());
+    return this.getWalletTokensFor(this.keypair.publicKey);
   }
 
   async inspectMint(mint) {
     const validMint = this.validateMint(mint);
-    const pk = new PublicKey(validMint);
-    const [infoRes, largestRes, balRes] = await Promise.allSettled([
-      this.connection.getParsedAccountInfo(pk),
-      this.connection.getTokenLargestAccounts(pk),
-      this.getTokenBalanceRawAndUi(validMint)
+    const [supplyRes, acctRes, largestRes, walletTokens] = await Promise.all([
+      this.rpc('getTokenSupply', [validMint, { commitment: 'confirmed' }]).catch(() => null),
+      this.rpc('getAccountInfo', [validMint, { encoding: 'jsonParsed', commitment: 'confirmed' }]).catch(() => null),
+      this.rpc('getTokenLargestAccounts', [validMint, { commitment: 'confirmed' }]).catch(() => ({ value: [] })),
+      this.getWalletTokens().catch(() => [])
     ]);
-    const info = infoRes.status === 'fulfilled' ? infoRes.value : null;
-    const largest = largestRes.status === 'fulfilled' ? largestRes.value : null;
-    const bal = balRes.status === 'fulfilled' ? balRes.value : { raw: '0', ui: 0, decimals: 0 };
-    const parsed = info?.value?.data?.parsed?.info || null;
-    const supplyNum = parsed?.supply ? Number(parsed.supply) / Math.pow(10, parsed.decimals || 0) : null;
-    const holders = (largest?.value || []).slice(0, 5).map(h => ({
-      address: h.address.toBase58(),
-      uiAmount: h.uiAmount,
-      pctSupply: supplyNum && h.uiAmount != null ? (h.uiAmount / supplyNum) * 100 : null
-    }));
-    const top1Pct = holders[0]?.pctSupply ?? null;
-    const top5Pct = holders.reduce((s, h) => s + (h.pctSupply || 0), 0);
+
+    const parsedInfo = acctRes?.value?.data?.parsed?.info || {};
+    const supplyUi = Number(supplyRes?.value?.uiAmount ?? 0);
+    const decimals = Number(supplyRes?.value?.decimals ?? parsedInfo.decimals ?? 0);
+
+    const topHolders = (largestRes?.value || []).slice(0, 5).map(h => {
+      const ui = Number(h.uiAmount ?? 0);
+      const pct = supplyUi > 0 ? (ui / supplyUi) * 100 : 0;
+      return { address: h.address, amount: ui, pct: +pct.toFixed(2) };
+    });
+
+    const walletToken = walletTokens.find(t => t.mint === validMint) || null;
+    const top1Pct = topHolders[0]?.pct ?? null;
+    const top5Pct = +topHolders.reduce((s, x) => s + x.pct, 0).toFixed(2);
 
     return {
       mint: validMint,
-      exists: !!info?.value,
-      ownerProgram: info?.value?.owner?.toBase58?.() || null,
-      decimals: parsed?.decimals ?? null,
-      supply: parsed?.supply ?? null,
-      mintAuthority: parsed?.mintAuthority ?? null,
-      freezeAuthority: parsed?.freezeAuthority ?? null,
-      walletBalanceUi: bal.ui,
-      walletBalanceRaw: bal.raw,
-      topHolders: holders,
+      exists: !!acctRes?.value,
+      decimals,
+      supplyUi,
+      mintAuthority: parsedInfo.mintAuthority || null,
+      freezeAuthority: parsedInfo.freezeAuthority || null,
+      walletBalanceUi: walletToken ? walletToken.amount : 0,
+      walletBalanceRaw: walletToken ? walletToken.rawAmount : '0',
+      topHolders,
       top1Pct,
       top5Pct
     };
   }
 
-  async _simulateAndSendTx(tx) {
-    tx.sign([this.keypair]);
-    const sim = await this.connection.simulateTransaction(tx, {
-      sigVerify: false,
-      replaceRecentBlockhash: true
-    });
-    if (sim.value.err) {
-      throw new Error(`Simulazione fallita: ${JSON.stringify(sim.value.err)}`);
+  async assertSafetyChecks(mint, { blockFreeze = true, blockMintAuth = true } = {}) {
+    if (!blockFreeze && !blockMintAuth) return;
+    const meta = await this.inspectMint(mint);
+    if (!meta.exists) return;
+    if (blockFreeze && meta.freezeAuthority) {
+      throw new Error(`Bloccato: Freeze Authority attiva (${meta.freezeAuthority})`);
     }
-    const sig = await this.connection.sendRawTransaction(tx.serialize(), {
-      skipPreflight: false,
-      maxRetries: 3
-    });
-    const latest = await this.connection.getLatestBlockhash('confirmed');
-    const conf = await this.connection.confirmTransaction({ signature: sig, ...latest }, 'confirmed');
-    if (conf.value.err) {
-      throw new Error(`Tx fallita on-chain: ${JSON.stringify(conf.value.err)}`);
+    if (blockMintAuth && meta.mintAuthority) {
+      throw new Error(`Bloccato: Mint Authority attiva (${meta.mintAuthority})`);
     }
-    return { signature: sig, unitsConsumed: sim.value.unitsConsumed || 0 };
   }
 
-  async _swapJupiter({ inputMint, outputMint, amountRaw, slippagePct = 15, priorityFeeSol = 0.0015 }) {
-    const slippageBps = Math.max(10, Math.min(9900, Math.round(Number(slippagePct) * 100)));
-    const bases = [
-      process.env.JUPITER_API_URL || 'https://lite-api.jup.ag/swap/v1',
-      'https://api.jup.ag/swap/v1'
-    ];
-    let quote = null;
-    let baseUsed = bases[0];
-    let lastErr = '';
-
-    for (const base of bases) {
-      try {
-        const qUrl = `${base}/quote?inputMint=${encodeURIComponent(inputMint)}&outputMint=${encodeURIComponent(outputMint)}&amount=${encodeURIComponent(String(amountRaw))}&slippageBps=${slippageBps}`;
-        const qr = await fetch(qUrl, { signal: AbortSignal.timeout(9000) });
-        if (!qr.ok) { lastErr = `Jupiter quote ${qr.status}`; continue; }
-        quote = await qr.json();
-        if (!quote || !quote.outAmount) { lastErr = 'Nessuna rotta Jupiter'; continue; }
-        baseUsed = base;
-        break;
-      } catch (e) {
-        lastErr = e.message;
-      }
+  async sendPortalTrade(body) {
+    if (!this.keypair) {
+      throw new Error(this.initError || 'SOLANA_PRIVATE_KEY non configurata sul server');
     }
-    if (!quote) throw new Error(`Jupiter non disponibile (${lastErr})`);
-
-    const prioLamports = Math.max(0, Math.round(Number(priorityFeeSol) * 1e9));
-    const sr = await fetch(`${baseUsed}/swap`, {
+    const res = await fetch(this.portalUrl, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        quoteResponse: quote,
-        userPublicKey: this.keypair.publicKey.toBase58(),
-        wrapAndUnwrapSol: true,
-        dynamicComputeUnitLimit: true,
-        prioritizationFeeLamports: prioLamports || 'auto'
-      }),
-      signal: AbortSignal.timeout(12000)
-    });
-    if (!sr.ok) {
-      const txt = await sr.text();
-      throw new Error(`Jupiter swap ${sr.status}: ${txt.slice(0, 180)}`);
-    }
-    const sj = await sr.json();
-    if (!sj.swapTransaction) throw new Error('swapTransaction assente da Jupiter');
-
-    const tx = VersionedTransaction.deserialize(Buffer.from(sj.swapTransaction, 'base64'));
-    const sent = await this._simulateAndSendTx(tx);
-    return {
-      ...sent,
-      route: 'jupiter',
-      outAmount: quote.outAmount,
-      priceImpactPct: quote.priceImpactPct ? Number(quote.priceImpactPct) : null
-    };
-  }
-
-  async _swapPumpPortal(payload) {
-    const res = await fetch('https://pumpportal.fun/api/trade-local', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        publicKey: this.keypair.publicKey.toBase58(),
-        ...payload
-      }),
-      signal: AbortSignal.timeout(12000)
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(20000)
     });
     if (!res.ok) {
-      const txt = await res.text();
+      const txt = await res.text().catch(() => '');
       throw new Error(`PumpPortal ${res.status}: ${txt.slice(0, 180)}`);
     }
-    const tx = VersionedTransaction.deserialize(new Uint8Array(await res.arrayBuffer()));
-    const sent = await this._simulateAndSendTx(tx);
-    return { ...sent, route: 'pumpportal' };
+    const rawTx = Buffer.from(await res.arrayBuffer());
+    const signedTx = signVersionedTransaction(rawTx, this.keypair);
+    const sig = await this.rpc('sendTransaction', [
+      signedTx.toString('base64'),
+      { encoding: 'base64', skipPreflight: false, preflightCommitment: 'confirmed', maxRetries: 3 }
+    ]);
+    return sig;
   }
 
-  async buy({ mint, solAmount, slippagePct = 15, priorityFeeSol = 0.0015, pool = 'auto', blockFreeze = true, blockMintAuth = false }) {
-    if (!this.keypair) throw new Error('SOLANA_PRIVATE_KEY non impostata sul server');
-    if (this._busy) throw new Error('Esecuzione Solana già in corso');
+  async buy({ mint, solAmount, slippagePct = 15, priorityFeeSol = 0.0015, pool = 'auto', blockFreeze = true, blockMintAuth = true }) {
     const validMint = this.validateMint(mint);
     const amount = Number(solAmount);
-    if (!Number.isFinite(amount) || amount <= 0) throw new Error('Importo SOL non valido');
+    if (!isFinite(amount) || amount <= 0) throw new Error('Importo SOL non valido');
+    await this.assertSafetyChecks(validMint, { blockFreeze, blockMintAuth });
 
-    if (blockFreeze || blockMintAuth) {
-      const meta = await this.inspectMint(validMint);
-      if (blockFreeze && meta.freezeAuthority) throw new Error('Bloccato: freezeAuthority attiva');
-      if (blockMintAuth && meta.mintAuthority) throw new Error('Bloccato: mintAuthority attiva');
-    }
-
-    this._busy = true;
-    try {
-      let r;
-      if (pool === 'jupiter') {
-        r = await this._swapJupiter({
-          inputMint: WSOL_MINT,
-          outputMint: validMint,
-          amountRaw: Math.round(amount * 1e9),
-          slippagePct,
-          priorityFeeSol
-        });
-      } else {
-        try {
-          r = await this._swapPumpPortal({
-            action: 'buy',
-            mint: validMint,
-            amount,
-            denominatedInSol: 'true',
-            slippage: Number(slippagePct),
-            priorityFee: Number(priorityFeeSol),
-            pool
-          });
-        } catch (pumpErr) {
-          if (pool !== 'auto') throw pumpErr;
-          r = await this._swapJupiter({
-            inputMint: WSOL_MINT,
-            outputMint: validMint,
-            amountRaw: Math.round(amount * 1e9),
-            slippagePct,
-            priorityFeeSol
-          });
-        }
-      }
-
-      const balAfter = await this.getTokenBalanceRawAndUi(validMint).catch(() => ({ ui: null, raw: null }));
-      this.log('ok', `PHANTOM BUY [${r.route}] ${validMint} · ${amount} SOL · tx ${r.signature}`);
-      return { ...r, mint: validMint, balanceAfter: balAfter.ui, rawBalanceAfter: balAfter.raw };
-    } finally {
-      this._busy = false;
-    }
+    const signature = await this.sendPortalTrade({
+      publicKey: this.keypair.publicKey,
+      action: 'buy',
+      mint: validMint,
+      denominatedInSol: 'true',
+      amount,
+      slippage: Number(slippagePct) || 15,
+      priorityFee: Number(priorityFeeSol) || 0.0015,
+      pool: pool || 'auto'
+    });
+    this.log('ok', `SOLANA BUY ${amount} SOL su ${validMint} · tx ${signature}`);
+    return { ok: true, action: 'buy', mint: validMint, solAmount: amount, signature };
   }
 
-  async sell({ mint, amount = '100%', slippagePct = 25, priorityFeeSol = 0.002, pool = 'auto' }) {
-    if (!this.keypair) throw new Error('SOLANA_PRIVATE_KEY non impostata sul server');
-    if (this._busy) throw new Error('Esecuzione Solana già in corso');
+  async sell({ mint, amount = '100%', slippagePct = 25, priorityFeeSol = 0.0015, pool = 'auto' }) {
     const validMint = this.validateMint(mint);
-    const balBefore = await this.getTokenBalanceRawAndUi(validMint);
-    if (BigInt(balBefore.raw || '0') <= 0n) throw new Error('Saldo token 0 sul wallet');
+    const tokens = await this.getWalletTokens();
+    const holding = tokens.find(t => t.mint === validMint);
+    if (!holding || holding.amount <= 0) throw new Error('Nessun saldo del token nel wallet');
 
-    let sellAmountParam = String(amount);
-    let rawToSell = BigInt(balBefore.raw);
-    const pctMatch = sellAmountParam.trim().match(/^(\d+(?:\.\d+)?)%$/);
-    if (pctMatch) {
-      const pct = Math.max(1, Math.min(100, Number(pctMatch[1])));
-      rawToSell = (rawToSell * BigInt(Math.round(pct * 100))) / 10000n;
-      if (rawToSell <= 0n) rawToSell = BigInt(balBefore.raw);
+    let sellAmount;
+    const rawStr = String(amount).trim();
+    if (rawStr.endsWith('%')) {
+      const pct = Math.min(100, Math.max(1, parseFloat(rawStr)));
+      sellAmount = pct === 100 ? holding.rawAmount : `${pct}%`;
+    } else {
+      const uiAmt = Number(rawStr);
+      if (!isFinite(uiAmt) || uiAmt <= 0) throw new Error('Quantità di vendita non valida');
+      sellAmount = Math.min(uiAmt, holding.amount);
     }
 
-    this._busy = true;
-    try {
-      let r;
-      if (pool === 'jupiter') {
-        r = await this._swapJupiter({
-          inputMint: validMint,
-          outputMint: WSOL_MINT,
-          amountRaw: rawToSell.toString(),
-          slippagePct,
-          priorityFeeSol
-        });
-      } else {
-        try {
-          r = await this._swapPumpPortal({
-            action: 'sell',
-            mint: validMint,
-            amount: sellAmountParam,
-            denominatedInSol: 'false',
-            slippage: Number(slippagePct),
-            priorityFee: Number(priorityFeeSol),
-            pool
-          });
-        } catch (pumpErr) {
-          if (pool !== 'auto') throw pumpErr;
-          r = await this._swapJupiter({
-            inputMint: validMint,
-            outputMint: WSOL_MINT,
-            amountRaw: rawToSell.toString(),
-            slippagePct,
-            priorityFeeSol
-          });
-        }
-      }
-
-      const balAfter = await this.getTokenBalanceRawAndUi(validMint).catch(() => ({ ui: null, raw: null }));
-      this.log('ok', `PHANTOM SELL [${r.route}] ${validMint} (${sellAmountParam}) · tx ${r.signature}`);
-      return { ...r, mint: validMint, balanceAfter: balAfter.ui, rawBalanceAfter: balAfter.raw };
-    } finally {
-      this._busy = false;
-    }
+    const signature = await this.sendPortalTrade({
+      publicKey: this.keypair.publicKey,
+      action: 'sell',
+      mint: validMint,
+      denominatedInSol: 'false',
+      amount: sellAmount,
+      slippage: Number(slippagePct) || 25,
+      priorityFee: Number(priorityFeeSol) || 0.0015,
+      pool: pool || 'auto'
+    });
+    this.log('ok', `SOLANA SELL (${rawStr}) ${validMint} · tx ${signature}`);
+    return { ok: true, action: 'sell', mint: validMint, amount: sellAmount, signature };
   }
 
-  async panicSellAll(slippagePct = 40, priorityFeeSol = 0.004) {
+  async panicSellAll() {
     if (!this.keypair) return [];
-    const tokens = await this.getWalletTokens().catch(() => []);
+    const tokens = await this.getWalletTokens();
     const results = [];
     for (const t of tokens) {
       if (t.mint === WSOL_MINT) continue;
       try {
-        const r = await this.sell({ mint: t.mint, amount: '100%', slippagePct, priorityFeeSol, pool: 'auto' });
-        results.push({ mint: t.mint, ok: true, signature: r.signature, route: r.route });
+        const r = await this.sell({ mint: t.mint, amount: '100%', slippagePct: 40, priorityFeeSol: 0.002, pool: 'auto' });
+        results.push({ mint: t.mint, ok: true, signature: r.signature });
       } catch (e) {
         results.push({ mint: t.mint, ok: false, error: e.message });
       }
