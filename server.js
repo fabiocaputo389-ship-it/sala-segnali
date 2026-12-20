@@ -16,6 +16,7 @@ const CFG_FILE = path.join(DATA_DIR, 'config.json');
 const PHANTOM_CFG_FILE = path.join(DATA_DIR, 'phantom_config.json');
 const TRADES_FILE = path.join(DATA_DIR, 'trades.json');
 const PHANTOM_POS_FILE = path.join(DATA_DIR, 'phantom_positions.json');
+const PHANTOM_WALLETS_FILE = path.join(DATA_DIR, 'phantom_wallets.json');
 try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch (e) { /* ignore */ }
 
 let APP_PASSWORD = process.env.APP_PASSWORD;
@@ -82,6 +83,10 @@ const DEFAULT_PHANTOM_CFG = {
 let pCfg = { ...DEFAULT_PHANTOM_CFG };
 try { pCfg = { ...DEFAULT_PHANTOM_CFG, ...JSON.parse(fs.readFileSync(PHANTOM_CFG_FILE, 'utf8')) }; } catch (e) { /* default */ }
 const savePCfg = () => { try { fs.writeFileSync(PHANTOM_CFG_FILE, JSON.stringify(pCfg, null, 2)); } catch (e) { /* ignore */ } };
+
+let phantomTokenWallets = {};
+try { phantomTokenWallets = JSON.parse(fs.readFileSync(PHANTOM_WALLETS_FILE, 'utf8')); } catch (e) { phantomTokenWallets = {}; }
+const savePhantomTokenWallets = () => { try { fs.writeFileSync(PHANTOM_WALLETS_FILE, JSON.stringify(phantomTokenWallets, null, 2)); } catch (e) { /* ignore */ } };
 
 function clamp(x, a, b) { if (!isFinite(x)) return a; return Math.min(b, Math.max(a, x)); }
 
@@ -898,6 +903,7 @@ app.get('/api/phantom/state', wrap(async (req, res) => {
     solBalance,
     tokens,
     pCfg,
+    tokenWallets: phantomTokenWallets,
     spentTodaySol: getPhantomSpentToday(),
     managedPositions: Object.values(phantomPositions),
     signals: phantomScan.signals,
@@ -915,6 +921,22 @@ app.post('/api/phantom/config', wrap(async (req, res) => {
   savePCfg();
   log('warn', `Bot Phantom aggiornato: autoBuy=${pCfg.autoBuy} autoManage=${pCfg.autoManage} minScore=${pCfg.minScore}`);
   res.json({ ok: true, pCfg });
+}));
+app.post('/api/phantom/token-wallet', wrap(async (req, res) => {
+  const mint = pump.validateMint(req.body?.mint);
+  const wallet = pump.validateAddress(req.body?.wallet, 'Wallet Phantom');
+  const label = String(req.body?.label || '').trim().slice(0, 40);
+  phantomTokenWallets[mint] = { mint, wallet, label, updatedAt: Date.now() };
+  savePhantomTokenWallets();
+  log('ok', `Wallet Phantom salvato per ${mint}: ${wallet}`);
+  res.json({ ok: true, entry: phantomTokenWallets[mint], tokenWallets: phantomTokenWallets });
+}));
+app.delete('/api/phantom/token-wallet/:mint', wrap(async (req, res) => {
+  const mint = pump.validateMint(req.params.mint);
+  delete phantomTokenWallets[mint];
+  savePhantomTokenWallets();
+  log('warn', `Associazione wallet rimossa per ${mint}`);
+  res.json({ ok: true, tokenWallets: phantomTokenWallets });
 }));
 app.post('/api/phantom/scan', wrap(async (req, res) => {
   scanPhantomMarket();
@@ -939,12 +961,32 @@ app.get('/api/pump/image', wrap(async (req, res) => {
 app.get('/api/pump/coin', wrap(async (req, res) => {
   const mint = pump.validateMint(req.query.mint);
 
+  const pumpEndpoints = [
+    `https://frontend-api-v3.pump.fun/coins/${encodeURIComponent(mint)}`,
+    `https://frontend-api.pump.fun/coins/${encodeURIComponent(mint)}`,
+    `https://pump.fun/api/coins/${encodeURIComponent(mint)}`
+  ];
+
+  const fetchPumpCoin = async () => {
+    for (const url of pumpEndpoints) {
+      try {
+        const r = await fetch(url, {
+          headers: { 'user-agent': 'sala-segnali/1.5', accept: 'application/json' },
+          signal: AbortSignal.timeout(5000)
+        });
+        if (!r.ok) continue;
+        const j = await r.json().catch(() => null);
+        if (j && (j.mint || j.name || j.symbol)) return j;
+      } catch (_) { /* prova endpoint successivo */ }
+    }
+    return null;
+  };
+
   const [metaRes, dexRes, pumpRes] = await Promise.allSettled([
     pump.inspectMint(mint),
-    fetch(`https://api.dexscreener.com/tokens/v1/solana/${encodeURIComponent(mint)}`, { signal: AbortSignal.timeout(5000) })
+    fetch(`https://api.dexscreener.com/tokens/v1/solana/${encodeURIComponent(mint)}`, { signal: AbortSignal.timeout(5500) })
       .then(r => (r.ok ? r.json() : null)),
-    fetch(`https://frontend-api-v3.pump.fun/coins/${encodeURIComponent(mint)}`, { signal: AbortSignal.timeout(5000) })
-      .then(r => (r.ok ? r.json() : null))
+    fetchPumpCoin()
   ]);
 
   const meta = metaRes.status === 'fulfilled' ? metaRes.value : {
@@ -976,9 +1018,13 @@ app.get('/api/pump/coin', wrap(async (req, res) => {
 
   const c = pumpRes.status === 'fulfilled' ? pumpRes.value : null;
   const pumpMeta = c ? {
-    name: c.name || '', symbol: c.symbol || '',
-    imageUri: normalizeAssetUrl(c.image_uri || ''), uri: normalizeAssetUrl(c.uri || c.metadata_uri || ''),
-    description: c.description || '', complete: !!c.complete, raydiumPool: c.raydium_pool || null,
+    name: c.name || '',
+    symbol: c.symbol || '',
+    imageUri: normalizeAssetUrl(c.image_uri || ''),
+    uri: normalizeAssetUrl(c.uri || c.metadata_uri || ''),
+    description: c.description || '',
+    complete: !!c.complete,
+    raydiumPool: c.raydium_pool || null,
     virtualSolReserves: c.virtual_sol_reserves != null ? +c.virtual_sol_reserves / 1e9 : null,
     usdMarketCap: c.usd_market_cap != null ? +c.usd_market_cap : null
   } : null;
@@ -988,7 +1034,11 @@ app.get('/api/pump/coin', wrap(async (req, res) => {
     for (const u of expandAssetUrls(pumpMeta.uri)) {
       try {
         const mr = await fetch(u, { signal: AbortSignal.timeout(4500) });
-        if (mr.ok) { const mj = await mr.json(); metaImg = normalizeAssetUrl(mj.image || mj.image_uri || ''); if (metaImg) break; }
+        if (mr.ok) {
+          const mj = await mr.json();
+          metaImg = normalizeAssetUrl(mj.image || mj.image_uri || '');
+          if (metaImg) break;
+        }
       } catch (_) { /* ignore */ }
     }
   }
