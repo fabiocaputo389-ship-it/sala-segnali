@@ -53,11 +53,48 @@ function normalizeDirection(raw) {
   return null;
 }
 
+function normalizeTriggerObj(raw) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  let obj = raw;
+  if (typeof obj === 'string') {
+    let trimmed = obj.trim();
+    if (!trimmed) return null;
+    // Gestisce eventuale doppia serializzazione/escape proveniente da WebView
+    for (let i = 0; i < 2; i += 1) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (typeof parsed === 'string') {
+          trimmed = parsed.trim();
+          continue;
+        }
+        obj = parsed;
+        break;
+      } catch (_) {
+        return null;
+      }
+    }
+  }
+  if (typeof obj !== 'object' || Array.isArray(obj)) return null;
+
+  const type = String(obj.type || 'STOP_MARKET').trim().toUpperCase();
+  const stopPrice = Number(String(obj.stopPrice ?? obj.price ?? '').replace(',', '.'));
+  if (!Number.isFinite(stopPrice) || stopPrice <= 0) return null;
+
+  const normalized = {
+    type,
+    stopPrice: String(stopPrice)
+  };
+  if (obj.workingType) {
+    normalized.workingType = String(obj.workingType).trim().toUpperCase();
+  }
+  return JSON.stringify(normalized);
+}
+
 /**
  * Leva dinamica basata sul capitale (USDT):
- * - <= $2.00: 20x (micro-capitale per superare i minimi nozionali)
+ * - <= $2.00: 20x
  * - <= $10.00: 10x
- * - <= $25.00: 5x (allineato al tuo margine attuale ~$18.03)
+ * - <= $25.00: 5x
  * - <= $100.00: 3x
  * - > $100.00: 2x
  * Sempre clampata a [1, MAX_LEVERAGE].
@@ -162,7 +199,7 @@ function getCredentials(res) {
 }
 
 app.get('/', (req, res) => {
-  res.json({ ok: true, service: 'bingx-proxy', version: '3.0-pro' });
+  res.json({ ok: true, service: 'bingx-proxy', version: '3.1-pro' });
 });
 
 app.get('/api/bingx/health', requireProxyAuth, (req, res) => {
@@ -175,7 +212,7 @@ app.get('/api/bingx/health', requireProxyAuth, (req, res) => {
 });
 
 app.post('/api/bingx/leverage-preview', requireProxyAuth, (req, res) => {
-  const equity = Number((req.body && req.body.equityUsdt) ?? 0);
+  const equity = Number(String((req.body && req.body.equityUsdt) ?? 0).replace(',', '.'));
   const maxLev = Number((req.body && req.body.maxLeverage) ?? process.env.MAX_LEVERAGE ?? 20);
   const leverage = computeDynamicLeverage(equity, maxLev);
   res.json({ equityUsdt: equity, leverage, maxLeverage: maxLev });
@@ -227,11 +264,10 @@ app.post('/api/bingx', requireProxyAuth, async (req, res) => {
     params.symbol = sym;
   }
 
-  // Lettura equity corrente (con cache) per calcolo leva dinamica quando richiesta
-  let currentEquity = Number(body.equityUsdt ?? rawParams.equityUsdt ?? NaN);
+  let currentEquity = Number(String(body.equityUsdt ?? rawParams.equityUsdt ?? '').replace(',', '.'));
   const needsEquity =
     path === '/openApi/swap/v2/trade/leverage' &&
-    (body.autoLeverage !== false) &&
+    body.autoLeverage !== false &&
     (!Number.isFinite(currentEquity) || currentEquity <= 0);
 
   if (needsEquity) {
@@ -264,7 +300,7 @@ app.post('/api/bingx', requireProxyAuth, async (req, res) => {
       ? computeDynamicLeverage(currentEquity, maxLev)
       : (Number.isFinite(manualLev) && manualLev >= 1 ? Math.min(Math.trunc(manualLev), Math.trunc(maxLev)) : computeDynamicLeverage(currentEquity, maxLev));
 
-    params.side = dir.positionSide; // BingX v2 leverage usa LONG / SHORT
+    params.side = dir.positionSide;
     params.leverage = String(leverage);
   }
 
@@ -278,21 +314,30 @@ app.post('/api/bingx', requireProxyAuth, async (req, res) => {
       : dir.positionSide;
     if (!posSide) return res.status(400).json({ error: 'invalid_positionSide' });
 
-    const qty = Number(rawParams.quantity);
+    const qty = Number(String(rawParams.quantity ?? '').replace(',', '.'));
     if (!Number.isFinite(qty) || qty <= 0) return res.status(400).json({ error: 'invalid_quantity' });
 
-    params.side = dir.orderSide; // BUY / SELL
-    params.positionSide = posSide; // LONG / SHORT
+    params.side = dir.orderSide;
+    params.positionSide = posSide;
     params.type = String(rawParams.type || 'MARKET').toUpperCase();
     params.quantity = String(qty);
 
-    if (rawParams.price !== undefined && rawParams.type !== 'MARKET') {
-      const px = Number(rawParams.price);
+    if (rawParams.price !== undefined && params.type !== 'MARKET') {
+      const px = Number(String(rawParams.price).replace(',', '.'));
       if (!Number.isFinite(px) || px <= 0) return res.status(400).json({ error: 'invalid_price' });
       params.price = String(px);
     }
-    if (rawParams.stopLoss) params.stopLoss = JSON.stringify(rawParams.stopLoss);
-    if (rawParams.takeProfit) params.takeProfit = JSON.stringify(rawParams.takeProfit);
+
+    const slJson = normalizeTriggerObj(rawParams.stopLoss);
+    const tpJson = normalizeTriggerObj(rawParams.takeProfit);
+    if (rawParams.stopLoss !== undefined && rawParams.stopLoss !== null && !slJson) {
+      return res.status(400).json({ error: 'invalid_stopLoss_format' });
+    }
+    if (rawParams.takeProfit !== undefined && rawParams.takeProfit !== null && !tpJson) {
+      return res.status(400).json({ error: 'invalid_takeProfit_format' });
+    }
+    if (slJson) params.stopLoss = slJson;
+    if (tpJson) params.takeProfit = tpJson;
   }
 
   const cacheKey = method === 'GET' ? `GET:${path}:${params.symbol || ''}` : null;
@@ -316,5 +361,5 @@ app.post('/api/bingx', requireProxyAuth, async (req, res) => {
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
-  console.log(`BingX proxy v3.0-pro in ascolto su ${PORT}`);
+  console.log(`BingX proxy v3.1-pro in ascolto su ${PORT}`);
 });
