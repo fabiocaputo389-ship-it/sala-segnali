@@ -82,7 +82,7 @@ function normalizeTriggerObj(raw) {
 
   const normalized = {
     type,
-    stopPrice: String(stopPrice)
+    stopPrice // float64, NON stringa
   };
   if (obj.workingType) {
     normalized.workingType = String(obj.workingType).trim().toUpperCase();
@@ -199,7 +199,7 @@ function getCredentials(res) {
 }
 
 app.get('/', (req, res) => {
-  res.json({ ok: true, service: 'bingx-proxy', version: '3.1-pro' });
+  res.json({ ok: true, service: 'bingx-proxy', version: '3.2-pro' });
 });
 
 app.get('/api/bingx/health', requireProxyAuth, (req, res) => {
@@ -361,5 +361,5 @@ app.post('/api/bingx', requireProxyAuth, async (req, res) => {
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
-  console.log(`BingX proxy v3.1-pro in ascolto su ${PORT}`);
+  console.log(`BingX proxy v3.2-pro in ascolto su ${PORT}`);
 });
