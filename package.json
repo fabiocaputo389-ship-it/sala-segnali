@@ -1,15 +1,8 @@
 {
-  "name": "sala-segnali-bingx-pumpfun",
-  "version": "1.5.0",
-  "description": "Sala Segnali BingX Futures + bot mercato completo Solana/Phantom e Pump.fun",
-  "main": "server.js",
-  "scripts": {
-    "start": "node server.js"
-  },
-  "engines": {
-    "node": ">=18"
-  },
-  "dependencies": {
-    "express": "^4.21.2"
-  }
+  "name": "bingx-proxy",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "express": "^4.19.2", "cors": "^2.8.5" },
+  "engines": { "node": ">=18" }
 }
