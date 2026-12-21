@@ -773,7 +773,8 @@ body::before{
   background-size:auto,auto,44px 44px,44px 44px;
 }
 header.top{background:rgba(3,6,12,.91);border-bottom-color:rgba(47,230,255,.22);box-shadow:0 8px 28px rgba(0,0,0,.35)}
-.logo{background:linear-gradient(135deg,#C6FF3D,#2FE6FF);box-shadow:0 0 22px rgba(47,230,255,.25)}
+.logo{width:64px;flex:0 0 64px;background:transparent;box-shadow:none;overflow:hidden}
+.logo img{display:block;width:100%;height:100%;object-fit:contain;border-radius:8px}
 .tabbtn{border-color:rgba(47,230,255,.17);box-shadow:inset 0 0 12px rgba(47,230,255,.025)}
 .tabbtn.active{box-shadow:0 0 18px rgba(198,255,61,.22)}
 .card,.symcard,.sigcard,.stat{
@@ -843,6 +844,10 @@ header.top{background:rgba(3,6,12,.91);border-bottom-color:rgba(47,230,255,.22);
 .vip-bull{filter:drop-shadow(0 0 8px rgba(198,255,61,.24))}
 .vip-tiger{filter:drop-shadow(0 0 8px rgba(255,84,122,.24))}
 .vip-title{position:relative;z-index:2;min-width:0;text-align:center}
+.vip-logo-image{
+  display:block;width:min(100%,320px);height:64px;margin:0 auto;
+  object-fit:contain;border-radius:8px;
+}
 .vip-main{
   display:block;color:#E8FBFF;font-size:clamp(13px,2.2vw,23px);font-weight:900;
   letter-spacing:2px;line-height:1.05;white-space:nowrap;
@@ -870,6 +875,11 @@ header.top{background:rgba(3,6,12,.91);border-bottom-color:rgba(47,230,255,.22);
   .vip-title strong{font-size:16px}
   .vip-title small{font-size:7px}
 }
+
+/* Banner semplificato: resta soltanto il logo centrale */
+.vip-banner{grid-template-columns:minmax(0,1fr)}
+.vip-chart,.vip-beast{display:none!important}
+.vip-title{grid-column:1}
 </style>
 </head>
 <body>
@@ -877,7 +887,7 @@ header.top{background:rgba(3,6,12,.91);border-bottom-color:rgba(47,230,255,.22);
 <header class="top">
   <div class="toprow">
     <div class="logo" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none"><path d="M7 8.2 3.1 5c.4 3.1 1.7 4.9 4.5 5.8M17 8.2 20.9 5c-.4 3.1-1.7 4.9-4.5 5.8" stroke="#041018" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path><path d="M6.8 9.4c2.8-2.1 7.6-2.1 10.4 0l-.9 6.5L12 20l-4.3-4.1-.9-6.5Z" fill="#041018"></path><path d="M8.8 12h2m2.4 0h2.1M9.3 14.8l1.4-.5m2.6 0 1.4.5" stroke="#C6FF3D" stroke-width="1.3" stroke-linecap="round"></path></svg>
+      <img src="assets/1797886052451.jpg" alt="">
     </div>
     <div class="brand">
       <h1>BINGX <span>LIVE</span></h1>
@@ -889,7 +899,7 @@ header.top{background:rgba(3,6,12,.91);border-bottom-color:rgba(47,230,255,.22);
       <div class="clk mono" id="clockUtc">— UTC</div>
     </div>
   </div>
-  <div class="vip-banner" role="group" aria-label="Logo Scanner Trading VIP F.C. con toro muscoloso, tigre e grafico crypto">
+  <div class="vip-banner" role="group" aria-label="Logo Scanner Trading VIP F.C.">
     <svg class="vip-chart" viewBox="0 0 1000 120" preserveAspectRatio="none" aria-hidden="true" focusable="false">
       <g fill="none" stroke="#2FE6FF" stroke-opacity=".14" stroke-width="1">
         <path d="M0 20H1000M0 50H1000M0 80H1000M0 110H1000"></path>
@@ -920,9 +930,7 @@ header.top{background:rgba(3,6,12,.91);border-bottom-color:rgba(47,230,255,.22);
     </svg>
 
     <div class="vip-title">
-      <span class="vip-main">SCANNER TRADING</span>
-      <strong>VIP F.C.</strong>
-      <small>CRYPTO • BINGX • LIVE MARKET</small>
+      <img class="vip-logo-image" src="assets/1797886052451.jpg" alt="Logo Scanner Trading VIP F.C.">
     </div>
 
     <svg class="vip-beast vip-tiger" viewBox="0 0 160 116" aria-hidden="true" focusable="false">
@@ -1196,6 +1204,33 @@ header.top{background:rgba(3,6,12,.91);border-bottom-color:rgba(47,230,255,.22);
 <!-- ============ API & DEPLOY ============ -->
 <section class="page" id="page-api">
   <div class="card">
+    <h2>🏦 Broker manuale senza chiavi API</h2>
+    <p class="sub">Puoi usare lo scanner senza configurare chiavi: scegli un broker, poi dai segnali aprilo e copia il piano per inserire l’ordine manualmente. Verifica sempre il simbolo e il tipo di mercato disponibili sul broker.</p>
+    <div class="grid2">
+      <div class="field">
+        <label class="flabel" for="manualBrokerSelect">Broker</label>
+        <select id="manualBrokerSelect">
+          <option value="bingx">BingX</option>
+          <option value="binance">Binance</option>
+          <option value="bybit">Bybit</option>
+          <option value="okx">OKX</option>
+          <option value="custom">Altro / link personalizzato</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="flabel" for="manualBrokerUrlInput">Link personalizzato (solo HTTPS)</label>
+        <input type="text" id="manualBrokerUrlInput" inputmode="url" autocomplete="url" placeholder="https://...">
+        <div class="hint">Usato solo scegliendo “Altro / link personalizzato”.</div>
+      </div>
+    </div>
+    <div class="rowflex mt8">
+      <button class="btn btn-amber grow" id="saveManualBrokerBtn">💾 Salva broker manuale</button>
+      <a class="btn btn-green grow" id="openManualBrokerBtn" href="https://bingx.com/" target="_blank" rel="noopener noreferrer" style="text-decoration:none">↗ Apri broker</a>
+    </div>
+    <div class="hint mt8" id="manualBrokerInfo" role="status">La modalità manuale non invia ordini e non legge o sincronizza il conto.</div>
+  </div>
+
+  <div class="card">
     <h2>🔑 Chiavi API BingX</h2>
     <p class="sub">Crea in BingX (Profilo → API Management) una chiave con permessi <b>Trade</b> e, se vuoi vedere il saldo, <b>Read</b>. Non abilitare i prelievi. Le chiavi dell’app restano sul dispositivo; con il proxy, il browser invia al tuo server solo il token privato e i parametri, non l’API Secret.</p>
     <div class="pill" id="apiStatusText" style="margin-bottom:10px"><span class="dot"></span><span>API non configurata</span></div>
@@ -1216,7 +1251,7 @@ header.top{background:rgba(3,6,12,.91);border-bottom-color:rgba(47,230,255,.22);
     <p class="sub">I browser bloccano spesso le chiamate firmate dirette a BingX (CORS). La soluzione professionale è un piccolo proxy Node su <b>Render</b> che firma le richieste lato server. È il codice qui sotto: pubblicalo su GitHub, collegalo a Render e incolla qui l’URL del servizio.</p>
     <label class="chk"><input type="checkbox" id="proxyChk"> Usa il mio proxy Render per ordini e saldo</label>
     <div class="field mt8"><label class="flabel" for="proxyInput">URL del proxy</label><input type="text" id="proxyInput" placeholder="https://bingx-proxy-xxxx.onrender.com" autocomplete="off"><div class="hint">Solo il dominio base del servizio Render. Il percorso <code class="inl">/api/bingx</code> viene aggiunto dall’app.</div></div>
-    <div class="field mt8"><label class="flabel" for="proxyTokenInput">Token privato del proxy</label><input type="password" id="proxyTokenInput" autocomplete="off" placeholder="BINGX_PROXY_TOKEN configurato su Render"><div class="hint">Non viene salvato né esportato: reinseriscilo dopo ogni riavvio.</div></div>
+    <div class="field mt8"><label class="flabel" for="proxyTokenInput">Token privato del proxy</label><input type="password" id="proxyTokenInput" autocomplete="off" placeholder="BINGX_PROXY_TOKEN configurato su Render"><div class="hint">Salvato su questo dispositivo (Keystore se disponibile); escluso dall’export JSON.</div></div>
     <div class="grid2 mt8">
       <div class="field"><label class="flabel" for="accountModeSelect">Modalità conto BingX</label>
         <select id="accountModeSelect"><option value="oneway">One-Way (un solo verso)</option><option value="hedge">Hedge (LONG + SHORT separati)</option></select></div>
@@ -1570,6 +1605,7 @@ const DEFAULT_SETTINGS = {
   allowShort:true, breakeven:true, trailing:false, sound:true,
   autoScan:true, universe:'crypto', timeframe:'1h', sort:'score',
   proxyEnabled:false, proxyUrl:'', accountMode:'oneway', attachTpsl:true,
+  manualBroker:'bingx', manualBrokerUrl:'',
   marketScanScope:'all',
   favorites:[]
 };
@@ -2341,10 +2377,12 @@ function renderSignals(){
     const dirCls = s.direction==='LONG' ? 'long' : 'short';
     const statusTxt = s.status==='ACTIVE' ? ('In corso • ' + ago(s.createdAt))
       : (s.status==='CLOSED_WIN' ? '✓ Chiuso in utile' : s.status==='CLOSED_LOSS' ? '✗ Chiuso in perdita' : 'Chiuso manualmente') + ' • ' + (s.closeReason||'');
-    const execTxt = s.executed ? ('BingX ✓ ' + (s.orderId ? ('#' + esc(s.orderId)) : 'eseguito')) : 'Non eseguito su BingX';
+    const execTxt = s.executed ? ('BingX ✓ ' + (s.orderId ? ('#' + esc(s.orderId)) : 'eseguito')) :
+      (s.manualPlanAt ? ('Piano manuale preparato • ' + esc(s.manualBrokerName || 'broker') + ' • esecuzione non verificata') : 'Non eseguito su BingX');
     let actions = '';
     if (s.status==='ACTIVE'){
       actions = '<div class="rowflex mt8">' +
+        '<button class="btn btn-sm grow" data-action="manual" data-id="' + s.id + '">↗ Apri broker + copia piano</button>' +
         (s.market==='crypto' && !s.executed ? '<button class="btn btn-sm btn-amber grow" data-action="exec" data-id="' + s.id + '">⚡ Esegui su BingX</button>' : '') +
         '<button class="btn btn-sm ' + (s.executed ? 'btn-red' : '') + ' grow" data-action="close" data-id="' + s.id + '">' + (s.executed ? 'Chiudi su BingX' : 'Chiudi monitoraggio') + '</button>' +
         '<button class="btn btn-sm btn-ghost" data-action="copy" data-id="' + s.id + '">⧉ Copia</button></div>';
@@ -2489,7 +2527,7 @@ async function bingxSigned(method, path, params){
     try{
       resp = await fetch(url, {
         method:'POST', signal: ctrl.signal,
-        headers:{ 'Content-Type':'application/json', 'X-Proxy-Token': PROXY_TOKEN },
+        headers:{ 'Content-Type':'application/json', 'X-Proxy-Token': PROXY_TOKEN.trim() },
         body: JSON.stringify({ method:method, path:path, params:clean })
       });
       text = await resp.text();
@@ -2758,9 +2796,148 @@ function maskKey(k){
   return k.slice(0,4) + '••••' + k.slice(-4);
 }
 
+const MANUAL_BROKER_URLS = {
+  bingx:'https://bingx.com/',
+  binance:'https://www.binance.com/',
+  bybit:'https://www.bybit.com/',
+  okx:'https://www.okx.com/'
+};
+function normalizeManualBrokerUrl(value){
+  const raw = String(value || '').trim();
+  if (!raw || raw.length > 500) return '';
+  try{
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) return '';
+    return url.href;
+  }catch(e){ return ''; }
+}
+function resolveManualBrokerUrl(preset, customUrl){
+  return normalizeManualBrokerUrl(preset === 'custom' ? customUrl : MANUAL_BROKER_URLS[preset]);
+}
+function getManualBrokerUrl(){
+  return resolveManualBrokerUrl(SETTINGS.manualBroker || 'bingx', SETTINGS.manualBrokerUrl || '');
+}
+function manualBrokerLabel(preset){
+  const names = { bingx:'BingX', binance:'Binance', bybit:'Bybit', okx:'OKX', custom:'broker personalizzato' };
+  return names[preset || SETTINGS.manualBroker] || 'broker personalizzato';
+}
+function updateManualBrokerUI(){
+  const select = $('manualBrokerSelect');
+  const input = $('manualBrokerUrlInput');
+  if (!select || !input) return;
+  const preset = select.value;
+  const url = resolveManualBrokerUrl(preset, input.value);
+  input.disabled = preset !== 'custom';
+  const link = $('openManualBrokerBtn');
+  if (link){
+    link.href = url || '#';
+    link.setAttribute('aria-disabled', url ? 'false' : 'true');
+  }
+  const info = $('manualBrokerInfo');
+  if (info){
+    const savedUrl = getManualBrokerUrl();
+    if (preset === 'custom' && !url){
+      info.textContent = 'Inserisci un URL HTTPS valido per il broker e premi “Salva broker manuale”.';
+    } else if (preset !== SETTINGS.manualBroker || url !== savedUrl){
+      info.textContent = 'Anteprima non salvata: premi “Salva broker manuale” per usare questo broker dai segnali.';
+    } else {
+      info.textContent = 'Broker salvato: ' + manualBrokerLabel(preset) + '. Nessun ordine viene inviato e le posizioni non sono sincronizzate.';
+    }
+  }
+}
+function saveManualBroker(){
+  const select = $('manualBrokerSelect');
+  const input = $('manualBrokerUrlInput');
+  const preset = select ? select.value : 'bingx';
+  const url = resolveManualBrokerUrl(preset, input ? input.value : '');
+  if (!url){
+    toast('Inserisci un URL HTTPS valido per il broker personalizzato.', 'err');
+    if (input) input.focus();
+    return false;
+  }
+  SETTINGS.manualBroker = preset;
+  SETTINGS.manualBrokerUrl = preset === 'custom' ? url : '';
+  saveState();
+  updateManualBrokerUI();
+  addLog('Broker manuale selezionato: ' + manualBrokerLabel(preset) + '. Ordini e posizioni restano non sincronizzati.');
+  toast('Broker manuale salvato: ' + manualBrokerLabel(preset) + '.', 'ok');
+  return true;
+}
+function openManualBrokerUrl(value){
+  const url = normalizeManualBrokerUrl(value);
+  if (!url) return false;
+  const link = document.createElement('a');
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.style.position = 'fixed';
+  link.style.left = '-10000px';
+  link.setAttribute('aria-hidden', 'true');
+  try{
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    return true;
+  }catch(e){
+    if (link.parentNode) link.remove();
+    return false;
+  }
+}
+function manualSignalPlanText(s){
+  return [
+    'PIANO MANUALE — NON INVIATO',
+    'Broker: ' + (s.manualBrokerName || manualBrokerLabel()),
+    'Operazione: ' + s.direction + ' ' + s.symbol + ' (' + String(s.tf || '').toUpperCase() + ')',
+    'Ingresso indicativo: ' + fmtPrice(s.entry),
+    'Stop loss: ' + fmtPrice(s.effSL == null ? s.sl : s.effSL),
+    'TP1: ' + fmtPrice(s.tp1) + ' • TP2: ' + fmtPrice(s.tp2) + ' • TP3: ' + fmtPrice(s.tp3),
+    'Quantità stimata: ' + (s.qtyStr || '—') + ' • leva stimata: ' + (s.leverage || '—') + 'x • margine stimato: $' + fmtUsd(s.margin),
+    'Rischio teorico: $' + fmtUsd(s.riskAmount) + ' • score tecnico: ' + (s.score == null ? '—' : s.score),
+    'Verifica prezzo, disponibilità del simbolo, prodotto, quantità minima e commissioni. L’app non invia ordini, non legge il saldo e non sincronizza le posizioni.'
+  ].join('\\n');
+}
+
 /* ================= Chiavi: memorizzazione ================= */
 const LOCAL_KEY_NAME = 'bingxPro_key_local';
 const LOCAL_SECRET_NAME = 'bingxPro_secret_local';
+const LOCAL_PROXY_TOKEN_NAME = 'bingxPro_proxy_token_local';
+
+async function loadProxyToken(){
+  let token = '';
+  if (hasSecure()){
+    try{
+      token = (await secureLoadOne('bingx_proxy_token')) || '';
+    }catch(_){}
+  }
+  if (!token){
+    try{
+      token = localStorage.getItem(LOCAL_PROXY_TOKEN_NAME) || '';
+    }catch(_){}
+  }
+  PROXY_TOKEN = String(token || '').trim();
+  const input = $('proxyTokenInput');
+  if (input) input.value = PROXY_TOKEN;
+  updateGuards();
+}
+
+async function saveProxyToken(val){
+  const clean = String(val || '').trim();
+  PROXY_TOKEN = clean;
+  if (hasSecure()){
+    try{
+      if (clean) await secureSaveOne('bingx_proxy_token', clean);
+      else AndroidAPI.secureDelete('bingx_proxy_token');
+      try{ localStorage.removeItem(LOCAL_PROXY_TOKEN_NAME); }catch(_){}
+      updateGuards();
+      return;
+    }catch(_){}
+  }
+  try{
+    if (clean) localStorage.setItem(LOCAL_PROXY_TOKEN_NAME, clean);
+    else localStorage.removeItem(LOCAL_PROXY_TOKEN_NAME);
+  }catch(_){}
+  updateGuards();
+}
 async function secureSaveOne(name, value){
   const data = await nativeCall('secureStore', [name, value, '{}'], 4000);
   if (!data || data.success === false) throw new Error((data && data.error) || 'secureStore non riuscita');
@@ -2832,6 +3009,7 @@ async function deleteKeysFlow(){
   try{ localStorage.removeItem(LOCAL_KEY_NAME); localStorage.removeItem(LOCAL_SECRET_NAME); }catch(e){}
   API_KEY = ''; API_SECRET = ''; KEY_MODE = 'none';
   $('apiKeyInput').value = ''; $('apiSecretInput').value = '';
+  await saveProxyToken('');
   if (AUTO_ON){ AUTO_ON = false; $('autoMasterChk').checked = false; updateAutoUI(); addLog('Motore automatico disattivato per rimozione chiavi.'); }
   updateKeyStorageInfo(); updateApiStatus(); updateGuards();
   toast('Chiavi eliminate da questo dispositivo.', 'ok');
@@ -3191,7 +3369,23 @@ async function importConfigFile(file){
 /* ================= Azioni segnali (delegazione) ================= */
 async function onSignalAction(action, id, btn){
   const s = findSignal(id); if (!s) return;
-  if (action === 'copy'){
+  if (action === 'manual'){
+    const url = getManualBrokerUrl();
+    if (!url){
+      toast('Configura e salva un broker HTTPS nella tab “API & Render”.', 'err');
+      switchTab('api');
+      return;
+    }
+    const opened = openManualBrokerUrl(url);
+    s.manualPlanAt = Date.now();
+    s.manualBrokerName = manualBrokerLabel();
+    saveState();
+    renderSignals();
+    const copied = await copyText(manualSignalPlanText(s));
+    toast((copied ? 'Piano manuale copiato negli appunti. ' : 'Copia non riuscita: i livelli restano visibili nella scheda. ') +
+      (opened ? 'Apertura del broker richiesta. ' : 'Broker non aperto. ') +
+      'Nessun ordine è stato inviato o verificato.', copied && opened ? 'ok' : 'warn');
+  } else if (action === 'copy'){
     const txt = 'SEGNALE ' + s.direction + ' • ' + s.symbol + ' (' + s.tf.toUpperCase() + ')\n' +
       'Ingresso: ' + fmtPrice(s.entry) + '\nStop Loss: ' + fmtPrice(s.effSL) + '\n' +
       'TP1: ' + fmtPrice(s.tp1) + ' • TP2: ' + fmtPrice(s.tp2) + ' • TP3: ' + fmtPrice(s.tp3) + '\n' +
@@ -3264,6 +3458,11 @@ function populateSettingsUI(){
   $('autoScanChk').checked = !!SETTINGS.autoScan;
   $('proxyChk').checked = !!SETTINGS.proxyEnabled;
   $('proxyInput').value = SETTINGS.proxyUrl || '';
+  const manualBrokerOptions = ['bingx','binance','bybit','okx','custom'];
+  if (manualBrokerOptions.indexOf(SETTINGS.manualBroker) < 0) SETTINGS.manualBroker = 'bingx';
+  $('manualBrokerSelect').value = SETTINGS.manualBroker;
+  $('manualBrokerUrlInput').value = SETTINGS.manualBrokerUrl || '';
+  updateManualBrokerUI();
   $('accountModeSelect').value = SETTINGS.accountMode || 'oneway';
   SETTINGS.attachTpsl = true;
   $('attachTpslChk').checked = true;
@@ -3435,6 +3634,18 @@ function bindUI(){
   $('refreshPosBtn').addEventListener('click', refreshPositions);
 
   /* API */
+  $('manualBrokerSelect').addEventListener('change', updateManualBrokerUI);
+  $('manualBrokerUrlInput').addEventListener('input', updateManualBrokerUI);
+  $('saveManualBrokerBtn').addEventListener('click', saveManualBroker);
+  $('openManualBrokerBtn').addEventListener('click', function(e){
+    const url = resolveManualBrokerUrl($('manualBrokerSelect').value, $('manualBrokerUrlInput').value);
+    if (!url){
+      e.preventDefault();
+      toast('Inserisci un URL HTTPS valido per il broker personalizzato.', 'err');
+      return;
+    }
+    this.href = url;
+  });
   $('showKeyChk').addEventListener('change', function(){
     const t = this.checked ? 'text' : 'password';
     $('apiKeyInput').type = t; $('apiSecretInput').type = t;
@@ -3454,6 +3665,9 @@ function bindUI(){
   $('proxyTokenInput').addEventListener('input', function(){
     PROXY_TOKEN = this.value.trim();
     updateGuards();
+  });
+  $('proxyTokenInput').addEventListener('change', function(){
+    saveProxyToken(this.value);
   });
   $('accountModeSelect').addEventListener('change', function(){ SETTINGS.accountMode = this.value; saveState(); addLog('Modalità conto BingX impostata: ' + this.value + '.'); });
   $('attachTpslChk').addEventListener('change', function(){ SETTINGS.attachTpsl = this.checked; saveState(); updateGuards(); });
@@ -3552,6 +3766,7 @@ function engineTick(){
   loadKeys().then(function(){
     if (API_KEY) addLog('Chiavi API caricate (' + KEY_MODE + '). Key: ' + maskKey(API_KEY) + '.');
     else addLog('Nessuna chiave API salvata: aggiungile nella tab “API & Render” per saldo ed esecuzione.');
+    return loadProxyToken();
   });
   // tape immediato
   fetchTicker24().then(function(m){ if (Object.keys(m).length){ TICKER24 = m; renderTape(); } }).catch(function(){});
